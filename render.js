@@ -1,0 +1,269 @@
+// 3D 그리기 (WebGL). 지도·캐릭터·무기를 모두 작은 상자를 쌓아 만듭니다.
+import { MAP, CLASSES, ITEMS } from './data.js?v=2';
+
+// ── 4x4 행렬 (열 우선) ──
+export function mul(...ms) {
+  return ms.reduce((a, b) => {
+    const o = new Float32Array(16);
+    for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++)
+      o[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3];
+    return o;
+  });
+}
+export const T = (x, y, z) => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, y, z, 1];
+export const RY = a => [Math.cos(a), 0, -Math.sin(a), 0, 0, 1, 0, 0, Math.sin(a), 0, Math.cos(a), 0, 0, 0, 0, 1];
+export const RX = a => [1, 0, 0, 0, 0, Math.cos(a), Math.sin(a), 0, 0, -Math.sin(a), Math.cos(a), 0, 0, 0, 0, 1];
+export const RZ = a => [Math.cos(a), Math.sin(a), 0, 0, -Math.sin(a), Math.cos(a), 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+const S = (x, y, z) => [x, 0, 0, 0, 0, y, 0, 0, 0, 0, z, 0, 0, 0, 0, 1];
+export function perspective(fov, asp, near, far) {
+  const f = 1 / Math.tan(fov / 2);
+  return [f / asp, 0, 0, 0, 0, f, 0, 0, 0, 0, (far + near) / (near - far), -1, 0, 0, 2 * far * near / (near - far), 0];
+}
+const ortho = (w, h) => [1 / w, 0, 0, 0, 0, 1 / h, 0, 0, 0, 0, -.1, 0, 0, 0, 0, 1];
+
+// ── 무기 모양: [x, y, z, 가로, 높이, 길이, 색]  (-z 가 앞쪽) ──
+const DARK = [.16, .17, .22], METAL = [.42, .45, .52], STEEL = [.82, .86, .92], WOODC = [.6, .38, .2];
+const AMBER = [1, .68, .12], CORAL = [.95, .35, .3], TEALC = [.18, .7, .66], OLIVE = [.38, .47, .25], WHITE = [.95, .95, .95];
+export const MODELS = {
+  rifle: [[0, 0, -.14, .08, .11, .5, DARK], [0, .01, -.5, .035, .035, .28, METAL], [0, -.02, -.34, .09, .08, .18, OLIVE], [0, -.13, -.16, .05, .18, .09, METAL], [0, -.1, .05, .06, .13, .07, DARK], [0, -.02, .19, .07, .11, .18, OLIVE], [0, .085, -.06, .04, .05, .14, DARK], [0, .12, -.06, .02, .02, .02, CORAL]],
+  smg: [[0, 0, -.1, .09, .12, .34, DARK], [0, .01, -.33, .045, .045, .14, METAL], [0, -.16, -.2, .05, .22, .07, TEALC], [0, -.11, .02, .06, .13, .07, DARK], [0, .01, .14, .03, .07, .16, METAL], [0, .08, -.1, .03, .04, .2, TEALC]],
+  shotgun: [[0, 0, -.06, .09, .11, .3, DARK], [0, .03, -.42, .055, .05, .5, METAL], [0, -.035, -.42, .05, .045, .46, METAL], [0, -.04, -.38, .085, .075, .18, WOODC], [0, -.1, .06, .065, .13, .08, DARK], [0, -.04, .22, .075, .13, .24, WOODC], [0, .075, -.3, .02, .03, .02, AMBER]],
+  sniper: [[0, 0, -.1, .08, .11, .44, OLIVE], [0, .01, -.62, .035, .035, .66, METAL], [0, .01, -.97, .06, .06, .08, DARK], [0, .12, -.08, .07, .07, .32, DARK], [0, .12, -.25, .09, .09, .05, DARK], [0, .12, .09, .085, .085, .05, DARK], [0, .07, -.08, .03, .04, .06, METAL], [0, -.1, .06, .06, .13, .07, DARK], [0, -.02, .26, .07, .13, .28, OLIVE], [0, -.11, -.15, .05, .1, .08, DARK]],
+  lmg: [[0, 0, -.1, .12, .14, .48, DARK], [0, .02, -.52, .055, .055, .4, METAL], [0, .02, -.73, .085, .085, .06, DARK], [0, -.14, -.14, .17, .16, .2, OLIVE], [0, -.11, .08, .065, .13, .08, DARK], [0, -.01, .24, .08, .12, .2, DARK], [0, .11, -.1, .03, .05, .22, METAL], [-.05, -.13, -.45, .02, .18, .02, METAL], [.05, -.13, -.45, .02, .18, .02, METAL], [0, -.06, -.2, .13, .03, .05, AMBER]],
+  pistol: [[0, .01, -.1, .065, .085, .28, METAL], [0, -.035, -.1, .06, .04, .24, DARK], [0, -.11, .02, .058, .15, .08, DARK], [0, .065, -.22, .015, .02, .02, AMBER]],
+  revolver: [[0, .02, -.24, .045, .06, .28, STEEL], [0, 0, -.04, .09, .1, .11, METAL], [0, .01, .04, .055, .09, .09, STEEL], [0, -.1, .09, .058, .16, .08, WOODC], [0, .07, -.35, .015, .025, .02, CORAL]],
+  knife: [[0, 0, .03, .045, .055, .15, DARK], [0, 0, -.06, .12, .05, .025, AMBER], [0, .01, -.2, .02, .075, .25, STEEL], [0, -.005, -.35, .018, .04, .07, STEEL]],
+  katana: [[0, 0, .08, .045, .05, .26, DARK], [0, 0, -.06, .1, .1, .02, AMBER], [0, .005, -.4, .016, .06, .66, STEEL], [0, .03, -.78, .014, .03, .12, STEEL], [0, 0, .04, .05, .055, .03, CORAL], [0, 0, .13, .05, .055, .03, CORAL]],
+  hammer: [[0, 0, -.14, .055, .055, .62, WOODC], [0, 0, .1, .065, .065, .16, DARK], [0, 0, -.5, .17, .34, .18, METAL], [0, .18, -.5, .19, .05, .2, AMBER], [0, -.18, -.5, .19, .05, .2, AMBER]],
+  frag: [[0, 0, 0, .17, .2, .17, OLIVE], [0, .13, 0, .09, .07, .09, METAL], [.07, .12, 0, .03, .14, .04, DARK], [0, 0, 0, .185, .035, .185, DARK]],
+  smoke: [[0, 0, 0, .14, .26, .14, METAL], [0, .02, 0, .15, .07, .15, TEALC], [0, .16, 0, .08, .06, .08, DARK], [.06, .14, 0, .03, .12, .04, DARK]],
+  flash: [[0, 0, 0, .13, .25, .13, STEEL], [0, .06, 0, .14, .035, .14, AMBER], [0, -.06, 0, .14, .035, .14, AMBER], [0, .15, 0, .08, .05, .08, DARK]],
+  medkit: [[0, 0, 0, .34, .26, .12, WHITE], [0, 0, .065, .18, .06, .01, CORAL], [0, 0, .065, .06, .18, .01, CORAL], [0, .16, 0, .14, .05, .04, DARK]],
+};
+
+export function createRenderer(canvas) {
+  const gl = canvas.getContext('webgl', { antialias: true, alpha: true });
+  if (!gl) throw new Error('이 브라우저는 3D(WebGL)를 지원하지 않습니다.');
+  const shader = (type, src) => {
+    const s = gl.createShader(type);
+    gl.shaderSource(s, src);
+    gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+    return s;
+  };
+  const prog = gl.createProgram();
+  gl.attachShader(prog, shader(gl.VERTEX_SHADER, `
+    attribute vec3 p, n; uniform mat4 vp, m; uniform float flat_;
+    varying float light, dist; varying vec3 world, local; varying vec3 normal;
+    void main() {
+      vec4 w = m * vec4(p, 1.0); world = w.xyz; local = p; normal = n;
+      vec3 nn = normalize(mat3(m) * n);
+      light = mix(0.6 + 0.45 * max(dot(nn, normalize(vec3(0.45, 0.85, 0.3))), 0.0) + 0.09 * nn.x, 1.0, flat_);
+      gl_Position = vp * w; dist = gl_Position.w;
+    }`));
+  gl.attachShader(prog, shader(gl.FRAGMENT_SHADER, `
+    precision mediump float; uniform vec3 color; uniform float grid, fog, edge, alpha;
+    varying float light, dist; varying vec3 world, local; varying vec3 normal;
+    void main() {
+      vec3 c = color * light;
+      if (grid > 0.5) {
+        vec2 g = abs(fract(world.xz / 2.0) - 0.5);
+        if (max(g.x, g.y) > 0.48) c *= 0.84;
+        if (mod(floor(world.x / 2.0) + floor(world.z / 2.0), 2.0) > 0.5) c *= 0.94;
+      }
+      if (edge > 0.0) {
+        vec3 a = abs(local) * (1.0 - abs(normal));
+        vec3 hi = step(vec3(0.5 - edge), a);
+        if (hi.x + hi.y + hi.z > 0.5) c *= 0.74;
+      }
+      float f = clamp((dist - 16.0) / 55.0, 0.0, 0.75) * fog;
+      gl_FragColor = vec4(mix(c, vec3(0.93, 0.62, 0.5), f), alpha);
+    }`));
+  gl.linkProgram(prog);
+  gl.useProgram(prog);
+
+  const data = [];
+  for (let axis = 0; axis < 3; axis++) for (const side of [-1, 1]) {
+    const n = [0, 0, 0]; n[axis] = side;
+    const a = (axis + 1) % 3, b = (axis + 2) % 3;
+    for (const [u, v] of [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]]) {
+      const p = [0, 0, 0]; p[axis] = side * .5; p[a] = u * .5; p[b] = v * .5;
+      data.push(...p, ...n);
+    }
+  }
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data), gl.STATIC_DRAW);
+  ['p', 'n'].forEach((name, i) => {
+    const loc = gl.getAttribLocation(prog, name);
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, 3, gl.FLOAT, false, 24, i * 12);
+  });
+  const U = Object.fromEntries(['vp', 'm', 'color', 'grid', 'fog', 'edge', 'alpha', 'flat_'].map(n => [n, gl.getUniformLocation(prog, n)]));
+  gl.enable(gl.DEPTH_TEST);
+  gl.enable(gl.BLEND);
+  gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+
+  const r = { aspect: 1 };
+  const box = (model, size, color, { alpha = 1, edge = 0, flat = 0 } = {}) => {
+    gl.uniformMatrix4fv(U.m, false, mul(model, S(...size)));
+    gl.uniform3fv(U.color, color);
+    gl.uniform1f(U.alpha, alpha);
+    gl.uniform1f(U.edge, edge);
+    gl.uniform1f(U.flat_, flat);
+    gl.drawArrays(gl.TRIANGLES, 0, 36);
+  };
+  r.box = box;
+
+  r.resize = () => {
+    const d = Math.min(devicePixelRatio || 1, 1.6);
+    canvas.width = innerWidth * d;
+    canvas.height = innerHeight * d;
+    r.aspect = innerWidth / innerHeight;
+    gl.viewport(0, 0, canvas.width, canvas.height);
+  };
+
+  // 카메라를 잡고 지도를 그립니다. shift 는 화면에서 장면을 밀어 놓는 값(로비용)
+  let skyKey = '';
+  r.scene = ({ eye, yaw, pitch, fov, roll = 0, shift = [0, 0] }) => {
+    const view = mul(RZ(-roll), RX(-pitch), RY(-yaw), T(-eye[0], -eye[1], -eye[2]));
+    const vp = mul(T(shift[0], shift[1], 0), perspective(fov, r.aspect, .08, 160), view);
+    const horizon = Math.round(50 * (1 - shift[1]) + 50 * Math.tan(pitch) / Math.tan(fov / 2));
+    if (skyKey !== horizon) {
+      skyKey = horizon;
+      canvas.style.background = `linear-gradient(to bottom, #232c66 ${horizon - 75}%, #6d5a9e ${horizon - 36}%, #f08f73 ${horizon - 9}%, #ffc98a ${horizon}%, #c98d74 ${horizon + 1}%)`;
+    }
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.uniformMatrix4fv(U.vp, false, vp);
+    gl.uniform1f(U.fog, 1);
+    gl.uniform1f(U.grid, 1);
+    box(T(0, -.5, 0), [42, 1, 42], [.62, .53, .47]);
+    gl.uniform1f(U.grid, 0);
+    // 경기장 바닥 표시
+    for (const [x, z, c] of [[-17, -17, TEALC], [17, 17, CORAL], [-17, 17, AMBER], [17, -17, [.4, .5, .9]]])
+      box(T(x, .01, z), [4, .02, 4], c, { edge: .08 });
+    for (const b of MAP) {
+      const size = b.max.map((v, i) => v - b.min[i]);
+      const c = b.min.map((v, i) => v + size[i] / 2);
+      box(T(...c), size, b.color, { edge: b.wood ? .09 : 0 });
+      box(T(c[0], b.max[1] + .04, c[2]), [size[0] + .12, .1, size[2] + .12], b.color.map(v => v * .7));
+    }
+    // 담장 밖 건물
+    for (let i = 0; i < 28; i++) {
+      const a = i / 28 * Math.PI * 2, far = 34 + (i * 7 % 11), h = 5 + (i * 13 % 9);
+      const x = Math.cos(a) * far, z = Math.sin(a) * far;
+      box(T(x, h / 2, z), [4.5, h, 4.5], [.36, .3, .48]);
+      if (i % 2) box(T(x * .93, h - 1.5, z * .93), [.8, .8, .8], AMBER, { flat: 1 });
+    }
+    return vp;
+  };
+
+  r.parts = (base, id, opt) => {
+    for (const [x, y, z, w, h, d, c] of MODELS[id] || []) box(mul(base, T(x, y, z)), [w, h, d], c, opt);
+  };
+
+  // 캐릭터: p = { pos, yaw, cls, w(무기), phase(걸음), crouch, color }
+  r.player = p => {
+    const cls = CLASSES[p.cls] || CLASSES.assault;
+    const base = mul(T(...p.pos), RY(p.yaw));
+    const main = cls.color, shade = main.map(v => v * .72), skin = [.96, .77, .6], low = p.crouch ? -.38 : 0;
+    const part = (m, size, c, o) => box(mul(base, m), size, c, o);
+    for (const side of [-1, 1]) {
+      const swing = Math.sin(p.phase || 0) * .65 * side;
+      const hip = mul(T(side * .17, .72 + low, 0), RX(p.crouch ? .9 * side + .3 : swing));
+      part(mul(hip, T(0, -.3, 0)), [.25, .6, .28], [.23, .25, .36]);
+      part(mul(hip, T(0, -.65, -.05)), [.27, .14, .38], DARK);
+    }
+    part(T(0, 1.07 + low, 0), [.66, .7, .4], main, { edge: .06 });
+    part(T(0, .78 + low, 0), [.68, .1, .42], DARK);
+    part(T(0, 1.68 + low, 0), [.48, .46, .46], skin);
+    for (const x of [-.11, .11]) part(T(x, 1.7 + low, -.235), [.08, .09, .02], DARK);
+    // 직업별 장비
+    const hy = 1.93 + low;
+    if (p.cls === 'guard') {
+      part(T(0, hy, 0), [.58, .2, .56], shade);
+      part(T(0, 1.8 + low, -.26), [.54, .09, .05], shade);
+      part(T(0, 1.1 + low, .27), [.6, .75, .1], [.55, .6, .7], { edge: .1 });
+    } else if (p.cls === 'scout') {
+      part(T(0, hy - .03, 0), [.52, .13, .5], shade);
+      part(T(0, 1.72 + low, -.26), [.46, .12, .04], [.3, 1, .85], { flat: 1 });
+      part(T(.22, hy + .2, .1), [.03, .35, .03], DARK);
+    } else if (p.cls === 'medic') {
+      part(T(0, hy, 0), [.54, .16, .52], WHITE);
+      part(T(0, hy + .09, 0), [.24, .03, .08], CORAL);
+      part(T(0, hy + .09, 0), [.08, .03, .24], CORAL);
+      part(T(0, 1.12 + low, .28), [.4, .46, .17], CORAL);
+      part(T(0, 1.1 + low, -.21), [.22, .07, .02], CORAL);
+      part(T(0, 1.1 + low, -.21), [.07, .22, .02], CORAL);
+    } else {
+      part(T(0, hy, .02), [.54, .15, .54], shade);
+      part(T(0, 1.86 + low, -.26), [.54, .07, .12], shade);
+      part(T(0, 1.12 + low, .26), [.42, .42, .13], OLIVE);
+    }
+    // 팔과 무기
+    const gun = mul(T(.2, 1.17 + low, -.38), RX(p.swing || 0));
+    for (const [x, ry] of [[.4, .15], [-.3, -.75]])
+      part(mul(T(x, 1.2 + low, -.18), RY(ry), T(0, 0, 0)), [.19, .19, .48], shade);
+    r.parts(mul(base, gun), p.w);
+  };
+
+  // 1인칭 손과 무기
+  r.viewmodel = ({ id, x, y, z, rx, ry, rz, flash, color }) => {
+    gl.clear(gl.DEPTH_BUFFER_BIT);
+    gl.uniform1f(U.fog, 0);
+    gl.uniformMatrix4fv(U.vp, false, perspective(1.15, r.aspect, .04, 10));
+    const base = mul(T(x, y, z), RY(ry), RX(rx), RZ(rz));
+    r.parts(base, id);
+    const skin = [.96, .77, .6], sleeve = color.map(v => v * .75);
+    const item = ITEMS[id];
+    box(mul(base, T(.01, -.09, .07)), [.09, .09, .1], skin);
+    box(mul(base, T(.05, -.17, .28), RX(.45), RY(.12)), [.12, .12, .36], sleeve);
+    if (item?.slot === 'primary' || id === 'katana' || id === 'hammer') {
+      const front = item.slot === 'primary' ? -.3 : .17;
+      box(mul(base, T(-.045, -.07, front)), [.08, .08, .1], skin);
+      box(mul(base, T(-.19, -.17, front + .2), RY(-.65), RX(.35)), [.11, .11, .4], sleeve);
+    }
+    if (flash > 0) {
+      const tip = Math.min(...MODELS[id].map(p => p[2] - p[5] / 2)) - .05;
+      for (const [a, s] of [[0, [.22, .045, .02]], [Math.PI / 2, [.22, .045, .02]], [.8, [.1, .1, .05]]])
+        box(mul(base, T(0, .01, tip), RZ(a + flash * 40)), s, [1, .87, .35], { flat: 1 });
+    }
+  };
+
+  // 상점과 메뉴에 쓰는 그림을 게임 모델에서 직접 만들어 냅니다
+  r.thumbnails = () => {
+    const out = {};
+    const shoot = (w, h, vp, draw) => {
+      canvas.width = w; canvas.height = h;
+      gl.viewport(0, 0, w, h);
+      gl.clearColor(0, 0, 0, 0);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      gl.uniformMatrix4fv(U.vp, false, vp);
+      gl.uniform1f(U.fog, 0);
+      gl.uniform1f(U.grid, 0);
+      draw();
+      return canvas.toDataURL();
+    };
+    for (const id in MODELS) {
+      const turn = mul(RX(.3), RY(Math.PI / 2 - .35), RZ(0));
+      let x0 = 9, x1 = -9, y0 = 9, y1 = -9;
+      for (const [x, y, z, w, h, d] of MODELS[id])
+        for (const sx of [-1, 1]) for (const sy of [-1, 1]) for (const sz of [-1, 1]) {
+          const p = [x + sx * w / 2, y + sy * h / 2, z + sz * d / 2];
+          const q = [0, 1].map(i => turn[i] * p[0] + turn[4 + i] * p[1] + turn[8 + i] * p[2]);
+          x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); y0 = Math.min(y0, q[1]); y1 = Math.max(y1, q[1]);
+        }
+      const half = Math.max((x1 - x0) / 2, y1 - y0) * 1.08;
+      out[id] = shoot(360, 180, mul(ortho(half, half / 2), T(-(x0 + x1) / 2, -(y0 + y1) / 2, 0), turn),
+        () => r.parts(T(0, 0, 0), id, { edge: .04 }));
+    }
+    for (const cls in CLASSES) {
+      out[cls] = shoot(240, 280, mul(ortho(.78, .91), T(.03, -1.34, 0), RX(.18), RY(Math.PI + .5)),
+        () => r.player({ pos: [0, 0, 0], yaw: 0, cls, w: 'rifle' }));
+    }
+    r.resize();
+    return out;
+  };
+
+  return r;
+}
