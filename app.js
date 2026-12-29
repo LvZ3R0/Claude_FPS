@@ -1,9 +1,9 @@
 // 시작점: 로그인, 로비, 상점, 클래스, 설정, 그리고 화면 보호(확대·새로고침 방지)
-import { ITEMS, CLASSES, SLOTS, levelOf, xpFor } from './data.js?v=2';
-import { createRenderer } from './render.js?v=2';
-import { createBackend } from './net.js?v=2';
-import { ICONS } from './icons.js?v=2';
-import { initMatch, startMatch, leaveMatch, updateMatch, drawMatch, openMenu, running, unlockAudio, isTouch, debug } from './match.js?v=2';
+import { ITEMS, CLASSES, SLOTS, levelOf, xpFor } from './data.js?v=3';
+import { createRenderer } from './render.js?v=3';
+import { createBackend } from './net.js?v=3';
+import { ICONS } from './icons.js?v=3';
+import { initMatch, startMatch, leaveMatch, updateMatch, drawMatch, openMenu, running, unlockAudio, isTouch, debug } from './match.js?v=3';
 
 const $ = id => document.getElementById(id);
 const el = (tag, text, cls) => {
@@ -105,10 +105,18 @@ function renderClasses() {
     const ab = el('div', null, 'ab');
     ab.innerHTML = ICONS[c.icon];
     ab.append(`${c.ability} (${c.cd}초)`);
+    const info = el('div', null, 'info');
+    info.append(
+      el('p', c.desc),
+      el('p', `패시브: ${c.passive}`),
+      el('p', `유리: ${CLASSES[c.beats].name}. ${c.why}`, 'good'),
+      el('p', `불리: ${CLASSES[c.loses].name}`, 'bad'),
+      el('p', `추천: ${c.style}`),
+    );
     const button = el('button', on ? '선택됨' : '선택하기');
     button.disabled = on;
     button.onclick = () => net.update(x => { x.load.cls = id; });
-    card.append(img(images[id], c.name), title, ab, el('p', c.desc), button);
+    card.append(img(images[id], c.name), title, ab, button, info);
     return card;
   }));
 }
@@ -300,7 +308,7 @@ function bindMenus() {
 
 // ═════════════ 화면 그리기 ═════════════
 function drawLobby(t) {
-  const load = me?.profile.load ?? { cls: 'assault', primary: 'rifle' };
+  const load = me?.profile.load ?? { cls: 'acrobat', primary: 'rifle' };
   const portrait = innerHeight > innerWidth;
   const shift = !me ? [0, 0] : portrait ? [0, .52] : [-.55, 0];
   R.scene({ eye: [0, 1.55, -10.9], yaw: Math.PI, pitch: -.1, fov: portrait ? 1.5 : .92, shift });

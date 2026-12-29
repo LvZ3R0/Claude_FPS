@@ -24,11 +24,21 @@ export const ITEMS = {
   medkit:   { slot: 'util', name: '구급상자', price: 500, level: 2, count: 1, desc: '체력 70 즉시 회복' },
 };
 
+// 상성: 곡예사 → 설계자 → 광전사 → 거울병 → 사냥꾼 → 유령 → 곡예사 (화살표 앞이 유리)
+// 피해 배율이 아니라 능력의 성질에서 생기는 상성입니다
 export const CLASSES = {
-  assault: { name: '돌격병', hp: 100, speed: 1, color: [.95, .55, .16], ability: '대시', icon: 'dash', cd: 6, desc: '보던 방향이나 이동 방향으로 순식간에 돌진' },
-  guard:   { name: '방패병', hp: 130, speed: .9, color: [.3, .52, .92], ability: '방어막', icon: 'shield', cd: 18, time: 4, desc: '4초 동안 받는 피해 70% 감소' },
-  scout:   { name: '정찰병', hp: 85, speed: 1.12, color: [.2, .75, .5], ability: '레이더', icon: 'scan', cd: 20, time: 4, desc: '4초 동안 벽 너머의 적이 보임' },
-  medic:   { name: '의무병', hp: 100, speed: 1, color: [.92, .9, .95], ability: '재생', icon: 'heal', cd: 16, desc: '3초에 걸쳐 체력 60 회복' },
+  acrobat: { name: '곡예사', hp: 90, speed: 1.06, color: [.16, .76, .74], ability: '공중 대시', icon: 'dash', cd: 6,
+    passive: '2단 점프', desc: '보던 방향이나 이동 방향으로 돌진합니다. 공중에서도 됩니다', style: '뛰어다니며 빈틈을 노리는 분', beats: 'builder', loses: 'ghost', why: '2단 점프로 발판 위까지 따라갑니다' },
+  builder: { name: '설계자', hp: 100, speed: 1, color: [.96, .66, .14], ability: '공중 발판', icon: 'pad', cd: 10, time: 9,
+    passive: '폭발 피해 절반', desc: '발밑에 발판을 만들어 올라섭니다. 총알도 막아줍니다', style: '높은 곳에서 판을 짜는 분', beats: 'berserker', loses: 'acrobat', why: '보통 점프로는 발판에 닿지 않습니다' },
+  berserker: { name: '광전사', hp: 120, speed: 1, color: [.86, .24, .22], ability: '광폭화', icon: 'rage', cd: 16, time: 5,
+    passive: '처치하면 체력 50 회복', desc: '5초 동안 35% 빨라지고 근접 피해가 1.5배', style: '일단 붙고 보는 분', beats: 'mirror', loses: 'builder', why: '근접 공격은 반사되지 않습니다' },
+  mirror: { name: '거울병', hp: 115, speed: .93, color: [.45, .62, .95], ability: '반사막', icon: 'mirror', cd: 14, time: 2.5,
+    passive: '헤드샷 추가 피해 없음', desc: '2.5초 동안 총알을 막고, 그 절반을 쏜 사람에게 되돌립니다', style: '받아치는 타이밍을 즐기는 분', beats: 'hunter', loses: 'berserker', why: '위치를 알고 쏜 총알이 되돌아갑니다' },
+  hunter: { name: '사냥꾼', hp: 95, speed: 1, color: [.3, .68, .33], ability: '탐지 파동', icon: 'scan', cd: 18, time: 4,
+    passive: '체력이 절반 이하인 적이 벽 너머로 보임', desc: '4초 동안 모든 적이 보입니다. 은신도 드러납니다', style: '추적해서 마무리하는 분', beats: 'ghost', loses: 'mirror', why: '탐지 파동이 은신을 벗깁니다' },
+  ghost: { name: '유령', hp: 80, speed: 1.08, color: [.58, .42, .85], ability: '은신', icon: 'ghost', cd: 16, time: 5,
+    passive: '앉아서 가만히 있으면 투명', desc: '5초 동안 투명해집니다. 공격하면 풀립니다', style: '숨어 있다가 뒤를 치는 분', beats: 'acrobat', loses: 'hunter', why: '보이지 않으면 뛰어도 피하기 어렵습니다' },
 };
 
 export const xpFor = lv => 150 * lv * (lv - 1);

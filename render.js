@@ -1,5 +1,5 @@
 // 3D 그리기 (WebGL). 지도·캐릭터·무기를 모두 작은 상자를 쌓아 만듭니다.
-import { MAP, CLASSES, ITEMS } from './data.js?v=2';
+import { MAP, CLASSES, ITEMS } from './data.js?v=3';
 
 // ── 4x4 행렬 (열 우선) ──
 export function mul(...ms) {
@@ -164,10 +164,11 @@ export function createRenderer(canvas) {
 
   // 캐릭터: p = { pos, yaw, cls, w(무기), phase(걸음), crouch, color }
   r.player = p => {
-    const cls = CLASSES[p.cls] || CLASSES.assault;
+    const cls = CLASSES[p.cls] || CLASSES.acrobat;
     const base = mul(T(...p.pos), RY(p.yaw));
     const main = cls.color, shade = main.map(v => v * .72), skin = [.96, .77, .6], low = p.crouch ? -.38 : 0;
-    const part = (m, size, c, o) => box(mul(base, m), size, c, o);
+    const alpha = p.alpha ?? 1;
+    const part = (m, size, c, o) => box(mul(base, m), size, c, { ...o, alpha });
     for (const side of [-1, 1]) {
       const swing = Math.sin(p.phase || 0) * .65 * side;
       const hip = mul(T(side * .17, .72 + low, 0), RX(p.crouch ? .9 * side + .3 : swing));
@@ -178,33 +179,45 @@ export function createRenderer(canvas) {
     part(T(0, .78 + low, 0), [.68, .1, .42], DARK);
     part(T(0, 1.68 + low, 0), [.48, .46, .46], skin);
     for (const x of [-.11, .11]) part(T(x, 1.7 + low, -.235), [.08, .09, .02], DARK);
-    // 직업별 장비
-    const hy = 1.93 + low;
-    if (p.cls === 'guard') {
+    // 클래스별 장비
+    const hy = 1.93 + low, ty = 1.12 + low;
+    if (p.cls === 'mirror') {
       part(T(0, hy, 0), [.58, .2, .56], shade);
-      part(T(0, 1.8 + low, -.26), [.54, .09, .05], shade);
-      part(T(0, 1.1 + low, .27), [.6, .75, .1], [.55, .6, .7], { edge: .1 });
-    } else if (p.cls === 'scout') {
-      part(T(0, hy - .03, 0), [.52, .13, .5], shade);
-      part(T(0, 1.72 + low, -.26), [.46, .12, .04], [.3, 1, .85], { flat: 1 });
+      part(T(0, 1.72 + low, -.26), [.5, .16, .04], [.85, .95, 1], { flat: 1 });
+      for (const x of [-.45, .45]) part(T(x, 1.3 + low, 0), [.2, .14, .46], [.85, .9, 1], { edge: .1 });
+      part(T(0, ty, .27), [.6, .75, .1], [.75, .82, .95], { edge: .1 });
+    } else if (p.cls === 'hunter') {
+      part(T(0, hy - .03, .03), [.56, .16, .56], shade);
+      part(T(0, 1.68 + low, .25), [.54, .5, .1], shade);
+      part(T(.13, 1.72 + low, -.26), [.14, .14, .06], [1, .3, .25], { flat: 1 });
       part(T(.22, hy + .2, .1), [.03, .35, .03], DARK);
-    } else if (p.cls === 'medic') {
-      part(T(0, hy, 0), [.54, .16, .52], WHITE);
-      part(T(0, hy + .09, 0), [.24, .03, .08], CORAL);
-      part(T(0, hy + .09, 0), [.08, .03, .24], CORAL);
-      part(T(0, 1.12 + low, .28), [.4, .46, .17], CORAL);
-      part(T(0, 1.1 + low, -.21), [.22, .07, .02], CORAL);
-      part(T(0, 1.1 + low, -.21), [.07, .22, .02], CORAL);
+    } else if (p.cls === 'berserker') {
+      part(T(0, hy, .02), [.52, .14, .5], DARK);
+      for (const x of [-.3, .3]) {
+        part(T(x, hy + .1, 0), [.1, .26, .1], WHITE);
+        part(T(x * 1.45, 1.36 + low, 0), [.26, .18, .44], shade, { edge: .1 });
+      }
+      part(T(0, 1.55 + low, -.235), [.3, .14, .03], [.45, .2, .1]);
+    } else if (p.cls === 'builder') {
+      part(T(0, hy, 0), [.54, .18, .54], AMBER);
+      part(T(0, hy - .07, -.06), [.62, .05, .66], AMBER);
+      part(T(0, ty, .3), [.5, .5, .2], METAL, { edge: .1 });
+      part(T(0, .85 + low, -.21), [.5, .12, .04], WOODC);
+    } else if (p.cls === 'ghost') {
+      part(T(0, hy, .03), [.58, .18, .58], shade);
+      part(T(0, 1.68 + low, .26), [.56, .5, .08], shade);
+      part(T(0, 1.58 + low, -.24), [.5, .22, .03], DARK);
+      part(T(0, .98 + low, .27), [.56, .86, .05], shade);
     } else {
-      part(T(0, hy, .02), [.54, .15, .54], shade);
-      part(T(0, 1.86 + low, -.26), [.54, .07, .12], shade);
-      part(T(0, 1.12 + low, .26), [.42, .42, .13], OLIVE);
+      part(T(0, 1.9 + low, 0), [.52, .09, .5], shade);
+      part(T(.1, 1.9 + low, .34), [.1, .06, .26], CORAL);
+      part(T(0, 1.4 + low, 0), [.5, .08, .46], CORAL);
     }
     // 팔과 무기
     const gun = mul(T(.2, 1.17 + low, -.38), RX(p.swing || 0));
     for (const [x, ry] of [[.4, .15], [-.3, -.75]])
-      part(mul(T(x, 1.2 + low, -.18), RY(ry), T(0, 0, 0)), [.19, .19, .48], shade);
-    r.parts(mul(base, gun), p.w);
+      part(mul(T(x, 1.2 + low, -.18), RY(ry)), [.19, .19, .48], shade);
+    r.parts(mul(base, gun), p.w, { alpha });
   };
 
   // 1인칭 손과 무기

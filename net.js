@@ -3,10 +3,10 @@
 //  - 온라인 대전: PeerJS 를 이용한 브라우저끼리의 직접 연결(P2P)
 //    방에 먼저 들어온 사람이 '방장'이 되어 다른 사람들의 정보를 전달합니다.
 
-import { START_COINS, ITEMS, CLASSES } from './data.js?v=2';
+import { START_COINS, ITEMS, CLASSES } from './data.js?v=3';
 
 const PEERJS_URL = 'https://unpkg.com/peerjs@1.5.5/dist/peerjs.min.js';
-const PREFIX = 'blockarena-lvz3r0-v2-'; // 다른 PeerJS 프로그램과 방 이름이 겹치지 않게
+const PREFIX = 'blockarena-lvz3r0-v3-'; // 다른 PeerJS 프로그램과 방 이름이 겹치지 않게
 const MAX_PLAYERS = 8;
 const STALE_MS = 8000;
 
@@ -14,7 +14,7 @@ const readJSON = (store, key, fallback) => {
   try { return JSON.parse(store.getItem(key)) ?? fallback; } catch { return fallback; }
 };
 const STARTER = ['rifle', 'pistol', 'knife', 'frag'];
-const DEFAULT_LOAD = { cls: 'assault', primary: 'rifle', secondary: 'pistol', melee: 'knife', util: 'frag' };
+const DEFAULT_LOAD = { cls: 'acrobat', primary: 'rifle', secondary: 'pistol', melee: 'knife', util: 'frag' };
 const blankProfile = nick => ({ nick, xp: 0, kills: 0, deaths: 0, matches: 0, wins: 0, coins: START_COINS, owned: [...STARTER], load: { ...DEFAULT_LOAD } });
 
 // 예전 계정이나 가져온 계정에 빠진 항목을 채웁니다
@@ -22,7 +22,7 @@ function normalize(p) {
   p.coins = Number.isFinite(p.coins) ? Math.max(0, Math.floor(p.coins)) : START_COINS;
   p.owned = [...new Set([...STARTER, ...(Array.isArray(p.owned) ? p.owned : [])])].filter(id => Object.hasOwn(ITEMS, id));
   p.load = { ...DEFAULT_LOAD, ...p.load };
-  if (!Object.hasOwn(CLASSES, p.load.cls)) p.load.cls = 'assault';
+  if (!Object.hasOwn(CLASSES, p.load.cls)) p.load.cls = 'acrobat';
   for (const slot of ['primary', 'secondary', 'melee', 'util'])
     if (!p.owned.includes(p.load[slot]) || ITEMS[p.load[slot]].slot !== slot) p.load[slot] = DEFAULT_LOAD[slot];
   return p;
@@ -46,7 +46,7 @@ function cleanState(s) {
   if (!s || ![s.x, s.y, s.z, s.ry].every(Number.isFinite)) return null;
   return {
     n: String(s.n).slice(0, 12), x: s.x, y: s.y, z: s.z, ry: s.ry, al: !!s.al,
-    w: String(s.w).slice(0, 10), c: String(s.c).slice(0, 10), cr: !!s.cr, sh: !!s.sh, k: count(s.k), d: count(s.d), r: Number(s.r),
+    w: String(s.w).slice(0, 10), c: String(s.c).slice(0, 10), cr: !!s.cr, sh: !!s.sh, st: !!s.st, hp: count(s.hp), k: count(s.k), d: count(s.d), r: Number(s.r),
     p: Array.isArray(s.p) ? s.p.slice(0, 3).map(count) : [0, 0, 0],
   };
 }
