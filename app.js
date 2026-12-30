@@ -1,10 +1,12 @@
 // 시작점: 로그인, 로비, 상점, 클래스, 설정, 그리고 화면 보호(확대·새로고침 방지)
-import { ITEMS, CLASSES, SLOTS, levelOf, xpFor } from './data.js?v=4';
-import { createRenderer } from './render.js?v=4';
-import { createBackend } from './net.js?v=4';
-import { createSocial, newIdentity, isCode } from './social.js?v=4';
-import { ICONS } from './icons.js?v=4';
-import { initMatch, startMatch, leaveMatch, leaveRoomNow, notice, updateMatch, drawMatch, openMenu, running, unlockAudio, isTouch, debug } from './match.js?v=4';
+import { ITEMS, CLASSES, SLOTS, levelOf, xpFor } from './data.js?v=5';
+import { createRenderer } from './render.js?v=5';
+import { createBackend } from './net.js?v=5';
+import { createSocial, newIdentity, isCode } from './social.js?v=5';
+import { ICONS } from './icons.js?v=5';
+import { initMatch, startMatch, leaveMatch, leaveRoomNow, notice, updateMatch, drawMatch, openMenu, running, unlockAudio, isTouch, debug } from './match.js?v=5';
+import { MISSIONS, today, daily, dailyKeys } from './missions.js?v=5';
+import { applyLayout, openEditor } from './layout.js?v=5';
 
 const $ = id => document.getElementById(id);
 const el = (tag, text, cls) => {
@@ -25,9 +27,10 @@ for (const node of document.querySelectorAll('[data-icon]')) node.innerHTML = IC
 
 const settings = { sens: 1, volume: .7, assist: true, autofire: false, ...store.get('fps.settings', {}) };
 const net = createBackend();
+let bots = [1, 3, 5, 7].includes(store.get('fps.bots', 3)) ? store.get('fps.bots', 3) : 3;
 let R, images, me = null, shopSlot = 'primary', entering = false;
-let mode = store.get('fps.mode', 'dm') === 'round' ? 'round' : 'dm';
-const MODES = { dm: '데스매치', round: '5점 내기' };
+const MODES = { dm: '데스매치', round: '5점 내기', team: '2:2 팀전' };
+let mode = Object.hasOwn(MODES, store.get('fps.mode', 'dm')) ? store.get('fps.mode', 'dm') : 'dm';
 const social = createSocial(onFriendMessage);
 
 // ═════════════ 로비 ═════════════
@@ -46,15 +49,36 @@ function renderLobby() {
     b.onclick = () => { shopSlot = slot; openTab('shop'); renderShop(); };
     return b;
   }));
+  renderMissions();
   renderShop();
   renderClasses();
   $('myCode').textContent = social.code || p.identity?.code || '만드는 중';
+}
+
+function renderMissions() {
+  const day = today(), d = daily(me.profile, day);
+  const rows = dailyKeys(day).map(k => {
+    const m = MISSIONS[k], done = d.done.includes(k), have = done ? m.goal : d.prog[k] || 0;
+    const row = el('div', null, done ? 'mission done' : 'mission'), bar = el('div', null, 'bar'), fill = el('i');
+    fill.style.width = `${100 * have / m.goal}%`;
+    bar.append(fill);
+    row.append(el('span', `${m.name} ${have}/${m.goal}`), el('b', done ? '완료' : `+${m.coins} 코인`), bar);
+    return row;
+  });
+  $('missions').replaceChildren(el('h2', '오늘의 미션'), ...rows, el('p', '봇 연습에서 한 것은 0.5로 셉니다.', 'note'));
 }
 
 function renderModes() {
   $('modes').replaceChildren(...Object.entries(MODES).map(([id, name]) => {
     const b = el('button', name, id === mode ? 'on' : '');
     b.onclick = () => { mode = id; store.set('fps.mode', id); renderModes(); };
+    return b;
+  }));
+  // 연습 상대 수. 팀전은 내 편 1, 상대 2로 정해져 있습니다
+  $('botChips').hidden = mode === 'team';
+  $('botChips').replaceChildren(el('span', '연습 봇'), ...[1, 3, 5, 7].map(n => {
+    const b = el('button', `${n}명`, n === bots ? 'on' : '');
+    b.onclick = () => { bots = n; store.set('fps.bots', n); renderModes(); };
     return b;
   }));
 }
@@ -211,6 +235,14 @@ function renderShop() {
     else if (owned) {
       button.textContent = '장착하기';
       button.onclick = () => net.update(x => { x.load[w.slot] = id; });
+    } else if (w.special) { // 살 수 없고 조건을 채워야 합니다
+      const { stat, need, label } = w.special, have = p.unlock[stat];
+      button.textContent = `잠김  ${label} ${have}/${need}`;
+      button.disabled = true;
+      const bar = el('div', null, 'bar'), fill = el('i');
+      fill.style.width = `${100 * have / need}%`;
+      bar.append(fill);
+      card.append(el('p', stat === 'kills' ? `${need}번 처치하면 해금 (봇 연습은 0.5)` : `조각 ${need}개를 모으면 해금 (봇 연습은 0.5)`, 'lock'), bar);
     } else if (lv < w.level) { button.textContent = `Lv.${w.level}에 구매 가능`; button.disabled = true; }
     else {
       button.className = 'price';
@@ -326,7 +358,7 @@ async function enter(kind, code) {
     document.activeElement?.blur();
     $('lobbyMsg').textContent = '';
     show('lobby', false);
-    startMatch(room, { mode });
+    startMatch(room, { mode, bots });
     history.pushState({ match: true }, ''); // 뒤로 가기로 나가지지 않게
     if (room) {
       const save = () => store.set('fps.resume', { code: room.code, at: Date.now() });
@@ -447,6 +479,10 @@ function bindMenus() {
   $('practice').onclick = () => enter('practice');
   $('join').onclick = () => enter('join', $('code').value.trim().toUpperCase());
   $('resume').onclick = () => openMenu(false);
+  for (const id of ['layoutBtn', 'layoutBtn2']) {
+    $(id).hidden = !isTouch;
+    $(id).onclick = () => openEditor();
+  }
   $('leave').onclick = () => leaveMatch();
   $('logout').onclick = () => net.logout();
   $('stayPortrait').onclick = () => { portraitOK = true; checkRotation(); };
@@ -499,10 +535,11 @@ function main() {
   guard();
   R = createRenderer($('view'));
   images = R.thumbnails();
-  addEventListener('resize', () => { R.resize(); checkRotation(); });
-  addEventListener('orientationchange', () => setTimeout(() => { scrollTo(0, 0); R.resize(); checkRotation(); }, 300));
+  addEventListener('resize', () => { R.resize(); applyLayout(); checkRotation(); });
+  addEventListener('orientationchange', () => setTimeout(() => { scrollTo(0, 0); R.resize(); applyLayout(); checkRotation(); }, 300));
   initMatch({ net, R, settings, images, user: () => me, onExit, isFriend, addFriend });
   bindMenus();
+  applyLayout();
   net.onUser((user, statsOnly) => {
     me = user;
     if (statsOnly) { if (!running()) renderLobby(); return; }

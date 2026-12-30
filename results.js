@@ -1,0 +1,63 @@
+// 경기 결과 화면과 라운드 사이 보상
+import { DROPS } from './data.js?v=5';
+
+const el = (tag, text, cls) => {
+  const n = document.createElement(tag);
+  if (text != null) n.textContent = text;
+  if (cls) n.className = cls;
+  return n;
+};
+
+const COMMON = [['bandage', 2], ['frag', 1], ['flash', 1], ['smoke', 1], ['drink', 1]];
+const GOOD = [['medkit', 1], ['vest', 1], ['helmet', 1], ['boots', 1], ['springs', 1]];
+const EXTRA = [['medkit', 2], ['frag', 3], ['drink', 2]];
+
+// behind = 상대보다 뒤진 점수. 지고 있을수록 좋은 것이 나옵니다
+// 무기는 상점에서 산 것(owned) 중에 지금 안 든 것만 나옵니다
+export function makeOffer(behind, holding, owned) {
+  const RARE = owned.filter(k => DROPS[k]?.type === 'weapon' && !holding.includes(k)).map(k => [k, 1]);
+  const pools = behind >= 2 ? [GOOD, RARE, RARE] : behind === 1 ? [GOOD, GOOD, RARE] : behind === 0 ? [COMMON, GOOD, GOOD] : [COMMON, COMMON, GOOD];
+  const out = [];
+  for (const pool of pools) {
+    const open = list => list.filter(([k]) => !out.some(o => o[0] === k));
+    const left = open(pool).length ? open(pool) : open(EXTRA);
+    out.push(left[Math.random() * left.length | 0]);
+  }
+  return out;
+}
+
+export function renderPicks(box, offer, chosen, images, onPick) {
+  const cards = offer.map(([k, n], i) => {
+    const b = el('button', null, i === chosen ? 'pick on' : 'pick');
+    b.append(el('kbd', i + 1), Object.assign(el('img'), { src: images[k], alt: '', draggable: false }), el('b', n > 1 ? `${DROPS[k].name} ${n}개` : DROPS[k].name));
+    b.onclick = () => onPick(i);
+    return b;
+  });
+  const row = el('div', null, 'row');
+  row.append(...cards);
+  box.replaceChildren(el('p', '다음 라운드에 가져갈 것을 고르세요'), row);
+}
+
+// 한 번 만들고, 돌려주는 함수로 안내 문구와 버튼만 갱신합니다
+export function renderResult(box, { title, reward, rows, rounds }, { onRematch, onLeave }) {
+  const table = el('table'), head = el('tr');
+  head.append(...['닉네임', ...(rounds ? ['승점'] : []), '처치', '사망', '준 피해'].map(t => el('th', t)));
+  table.append(head, ...rows.map(s => {
+    const tr = el('tr', null, s.mine ? 'me' : s.mate ? 'mate' : '');
+    tr.append(el('td', s.n), ...(rounds ? [el('td', s.w)] : []), el('td', s.k), el('td', s.d), el('td', s.dmg));
+    return tr;
+  }));
+  const note = el('p', '', 'note');
+  const again = el('button', '리매치', 'go'), leave = el('button', '나가기');
+  again.onclick = onRematch;
+  leave.onclick = onLeave;
+  const buttons = el('div', null, 'row');
+  buttons.append(again, leave);
+  box.replaceChildren(el('h2', title), el('p', reward, 'reward'), table, note, buttons);
+  return ({ text, voted, able }) => {
+    if (note.textContent !== text) note.textContent = text;
+    const label = voted ? '기다리는 중' : '리매치';
+    if (again.textContent !== label) again.textContent = label;
+    again.disabled = voted || !able;
+  };
+}

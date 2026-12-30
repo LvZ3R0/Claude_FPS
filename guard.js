@@ -1,6 +1,6 @@
 // 상대가 "너를 맞혔다"고 보낸 내용을 내 기기에서 한 번 더 확인합니다.
 // 무기 위력·연사 속도·거리·벽을 벗어난 공격은 무시합니다.
-import { ITEMS } from './data.js?v=4';
+import { ITEMS } from './data.js?v=5';
 
 const finite3 = v => Array.isArray(v) && v.length === 3 && v.every(Number.isFinite);
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);

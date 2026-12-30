@@ -1,6 +1,11 @@
 // 게임의 수치와 지도. 밸런스를 바꾸고 싶으면 여기를 고치면 됩니다.
-export const ROUND = 180, BREAK = 10;
+export const ROUND = 180;
+export const SHIELD_MS = 3000; // 데스매치에서 출격한 직후의 보호막
+export const REFLECT = .5;     // 거울병이 되돌리는 비율. 나머지는 거울병이 받습니다
 export const START_COINS = 500;
+export const PRACTICE = .5;    // 봇 연습에서 얻는 것(경험치·코인·해금·미션)은 온라인의 절반
+// 연속 처치 보상 배율: 첫 처치 1배, 이어질 때마다 0.25씩 올라 5연속부터 2배. 죽으면 처음부터
+export const streakBonus = n => Math.min(2, 1 + .25 * (Math.max(1, n) - 1));
 
 export const SLOTS = { primary: '주무기', secondary: '보조무기', melee: '근접', util: '유틸' };
 
@@ -18,6 +23,10 @@ export const ITEMS = {
   katana:   { slot: 'melee', name: '카타나', price: 900, level: 3, dmg: 70, gap: .55, range: 3.1, melee: true, speed: 1.1, desc: '긴 사거리. 뒤에서 치면 2배' },
   hammer:   { slot: 'melee', name: '전투 망치', price: 1200, level: 5, dmg: 110, gap: 1.0, range: 2.7, melee: true, desc: '느리지만 대부분 한 방' },
 
+  // 살 수 없고 조건을 채우면 계속 쓸 수 있게 해금되는 무기 (봇 연습은 절반으로 셉니다)
+  minigun:  { slot: 'primary', special: { stat: 'kills', need: 30, label: '처치' }, name: '미니건', price: 0, level: 1, dmg: 11, gap: .05, mag: 150, reload: 4.2, spread: .03, recoil: .006, zoom: 1.2, auto: true, speed: .8, desc: '탄을 쏟아붓지만 무겁습니다' },
+  railgun:  { slot: 'primary', special: { stat: 'shards', need: 15, label: '조각' }, name: '레일건', price: 0, level: 1, dmg: 70, gap: 1.3, mag: 4, reload: 2.6, spread: .018, recoil: .055, zoom: 2, desc: '곧게 뻗는 강한 광선' },
+
   frag:     { slot: 'util', name: '수류탄', price: 0, level: 1, count: 2, desc: '터지면 주변에 큰 피해' },
   smoke:    { slot: 'util', name: '연막탄', price: 300, level: 1, count: 2, desc: '10초 동안 시야를 가립니다' },
   flash:    { slot: 'util', name: '섬광탄', price: 400, level: 1, count: 2, desc: '바라본 사람의 눈을 가립니다' },
@@ -34,7 +43,7 @@ export const CLASSES = {
   berserker: { name: '광전사', hp: 120, speed: 1, color: [.86, .24, .22], ability: '광폭화', icon: 'rage', cd: 16, time: 5,
     passive: '처치하면 체력 50 회복', desc: '5초 동안 35% 빨라지고 근접 피해가 1.5배', style: '일단 붙고 보는 분', beats: 'mirror', loses: 'builder', why: '근접 공격은 반사되지 않습니다' },
   mirror: { name: '거울병', hp: 115, speed: .93, color: [.45, .62, .95], ability: '반사막', icon: 'mirror', cd: 14, time: 2.5,
-    passive: '헤드샷 추가 피해 없음', desc: '2.5초 동안 총알을 막고, 그 절반을 쏜 사람에게 되돌립니다', style: '받아치는 타이밍을 즐기는 분', beats: 'hunter', loses: 'berserker', why: '위치를 알고 쏜 총알이 되돌아갑니다' },
+    passive: '헤드샷 추가 피해 없음', desc: '2.5초 동안 총알 피해의 절반만 받고, 나머지 절반을 쏜 사람에게 되돌립니다', style: '받아치는 타이밍을 즐기는 분', beats: 'hunter', loses: 'berserker', why: '위치를 알고 쏜 총알이 되돌아갑니다' },
   hunter: { name: '사냥꾼', hp: 95, speed: 1, color: [.3, .68, .33], ability: '탐지 파동', icon: 'scan', cd: 18, time: 4,
     passive: '체력이 절반 이하인 적이 벽 너머로 보임', desc: '4초 동안 모든 적이 보입니다. 은신도 드러납니다', style: '추적해서 마무리하는 분', beats: 'ghost', loses: 'mirror', why: '탐지 파동이 은신을 벗깁니다' },
   ghost: { name: '유령', hp: 80, speed: 1.08, color: [.58, .42, .85], ability: '은신', icon: 'ghost', cd: 16, time: 5,
@@ -57,12 +66,15 @@ export const DROPS = {
   vest:    { type: 'body', name: '방탄조끼', points: 60, desc: '피해의 40%를 대신 받음, 합계 60까지' },
   boots:   { type: 'feet', name: '질주화', desc: '이동 속도 12% 증가' },
   springs: { type: 'feet', name: '도약화', desc: '점프가 높아짐' },
+  shard:   { type: 'shard', name: '조각', desc: '모으면 레일건 해금' },
   shotgun: { type: 'weapon', name: '산탄총' }, sniper: { type: 'weapon', name: '저격총' }, lmg: { type: 'weapon', name: '중기관총' },
   revolver: { type: 'weapon', name: '리볼버' }, katana: { type: 'weapon', name: '카타나' }, hammer: { type: 'weapon', name: '전투 망치' },
 };
-// 나오는 비율 (클수록 자주)
+// 나오는 비율 (클수록 자주). 무기는 바닥에 나오지 않습니다: 상점에서 사거나 조건을 채워 받습니다
 export const LOOT_TABLE = [['bandage', 20], ['medkit', 7], ['drink', 9], ['frag', 9], ['smoke', 6], ['flash', 6], ['helmet', 8], ['vest', 8],
-  ['boots', 5], ['springs', 5], ['shotgun', 4], ['revolver', 3], ['sniper', 2], ['lmg', 2], ['katana', 3], ['hammer', 2]];
+  ['boots', 5], ['springs', 5]];
+// 조각이 나오는 자리 (지도 가장자리)
+export const SHARD_SPOTS = [[-32, 0, -20], [32, 0, 20], [-12, 0, 32], [12, 0, -32], [32, 0, -18], [-32, 0, 20], [-3, 0, -32], [3, 0, 32]];
 
 // ── 지도: [중심x, 중심z, 가로, 높이, 세로, 색] ──
 export const HALF = 34; // 담장까지의 거리
@@ -90,6 +102,10 @@ export const MAP = [
   [-24, 26, 3, 1.1, 3, WOOD], [24, -26, 3, 1.1, 3, WOOD], [-19, 29, 2.4, 2.4, 2.4, WOOD], [19, -29, 2.4, 2.4, 2.4, WOOD],
 ].map(([x, z, w, h, d, color]) => ({ min: [x - w / 2, 0, z - d / 2], max: [x + w / 2, h, z + d / 2], color, wood: color === WOOD }));
 export const SPAWNS = [[-30, -30], [30, 30], [-30, 30], [30, -30], [0, -18], [0, 17], [-18, 0], [17.5, 0], [-31, 10], [31, -10], [-14, -30], [14, 30]];
+// 2:2 팀전의 출발점 (라운드마다 두 팀이 자리를 바꿉니다)
+export const TEAM_SPAWNS = [[[-30, -6], [-30, 6], [-31, -10], [-31, 10]], [[30, 6], [30, -6], [31, 10], [31, -10]]];
+// 좁아지는 구역: 라운드 시작 from초부터 to초까지 담장 안쪽으로 줄어듭니다 (half = 중심에서 경계까지)
+export const ZONE = { from: 35, to: 70, half: 9, dps: 8 };
 // 아이템이 놓이는 자리 [x, y, z]
 export const LOOT_SPOTS = [
   [0, 1.1, 2.2], [-5, 0, -5], [5, 0, 5], [-16, 0, 6], [16, 0, -6], [0, 0, -16], [0, 0, 15],
@@ -99,4 +115,4 @@ export const LOOT_SPOTS = [
 
 // 개발자 도구 콘솔에서 수치를 바꾸지 못하게 얼립니다
 const freeze = o => { if (o && typeof o === 'object') { Object.values(o).forEach(freeze); Object.freeze(o); } return o; };
-[SLOTS, ITEMS, CLASSES, DROPS, LOOT_TABLE, MAP, SPAWNS, LOOT_SPOTS].forEach(freeze);
+[SLOTS, ITEMS, CLASSES, DROPS, LOOT_TABLE, MAP, SPAWNS, TEAM_SPAWNS, ZONE, LOOT_SPOTS, SHARD_SPOTS].forEach(freeze);

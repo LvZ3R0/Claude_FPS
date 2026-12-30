@@ -3,19 +3,20 @@
 //  - 온라인 대전: PeerJS 를 이용한 브라우저끼리의 직접 연결(P2P)
 //    방에 먼저 들어온 사람이 '방장'이 되어 다른 사람들의 정보를 전달합니다.
 
-import { START_COINS, ITEMS, CLASSES } from './data.js?v=4';
-import { openVault } from './vault.js?v=4';
+import { START_COINS, ITEMS, CLASSES } from './data.js?v=5';
+import { openVault } from './vault.js?v=5';
 
 const PEERJS_URL = 'https://unpkg.com/peerjs@1.5.5/dist/peerjs.min.js';
-export const PREFIX = 'blockarena-lvz3r0-v4-'; // 다른 PeerJS 프로그램과 방 이름이 겹치지 않게
+export const PREFIX = 'blockarena-lvz3r0-v5-'; // 다른 PeerJS 프로그램과 방 이름이 겹치지 않게
 const MAX_PLAYERS = 8;
 // 공개 방 자리. 서버가 없으므로 정해진 자리들을 하나씩 두드려 보고 목록을 만듭니다
 export const PUBLIC_CODES = Array.from({ length: 12 }, (_, i) => 'PB' + String(i + 1).padStart(2, '0'));
-const FROM_GUEST = ['shot', 'throw', 'boom', 'kill', 'reflect', 'pad', 'chat']; // 방장이 그대로 전달하는 것
-const FOR_HOST = ['take', 'drop']; // 방장(심판)만 받는 것
+const FROM_GUEST = ['shot', 'throw', 'boom', 'kill', 'reflect', 'pad', 'chat', 'ping']; // 방장이 그대로 전달하는 것
+const FOR_HOST = ['take', 'drop', 'vote']; // 방장(심판)만 받는 것
 const cleanInfo = i => {
-  const mode = i?.mode === 'round' ? 'round' : 'dm';
-  const max = Math.min(MAX_PLAYERS, Math.max(2, Math.floor(i?.max) || MAX_PLAYERS));
+  const mode = ['round', 'team'].includes(i?.mode) ? i.mode : 'dm';
+  const limit = mode === 'team' ? 4 : MAX_PLAYERS;
+  const max = Math.min(limit, Math.max(2, Math.floor(i?.max) || limit));
   return { mode, max, name: String(i?.name ?? '').slice(0, 16), listed: !!i?.listed };
 };
 const STALE_MS = 8000;
@@ -31,15 +32,21 @@ const blankProfile = nick => ({ nick, xp: 0, kills: 0, deaths: 0, matches: 0, wi
 function normalize(p) {
   p.coins = Number.isFinite(p.coins) ? Math.max(0, Math.floor(p.coins)) : START_COINS;
   p.owned = [...new Set([...STARTER, ...(Array.isArray(p.owned) ? p.owned : [])])].filter(id => Object.hasOwn(ITEMS, id));
+  p.unlock = { kills: halves(p.unlock?.kills), shards: halves(p.unlock?.shards) };
+  // 조건형 무기는 기록이 채워진 만큼만 가질 수 있습니다
+  const earned = id => !ITEMS[id].special || p.unlock[ITEMS[id].special.stat] >= ITEMS[id].special.need;
+  p.owned = [...new Set([...p.owned.filter(earned), ...Object.keys(ITEMS).filter(id => ITEMS[id].special && earned(id))])];
   p.load = { ...DEFAULT_LOAD, ...p.load };
   p.buddies = (Array.isArray(p.buddies) ? p.buddies : []).filter(b => typeof b?.code === 'string' && /^[A-Z2-9]{8}$/.test(b.code)).slice(0, 50);
   if (!Object.hasOwn(CLASSES, p.load.cls)) p.load.cls = 'acrobat';
+  if (p.daily && !(typeof p.daily.day === 'string' && p.daily.prog && Array.isArray(p.daily.done))) delete p.daily;
   for (const slot of ['primary', 'secondary', 'melee', 'util'])
     if (!p.owned.includes(p.load[slot]) || ITEMS[p.load[slot]].slot !== slot) p.load[slot] = DEFAULT_LOAD[slot];
   return p;
 }
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const count = v => (Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0);
+const halves = v => count(v * 2) / 2; // 해금 기록은 0.5 단위 (봇 연습)
 
 export function checkInput(id, pw, nick, isRegister) {
   if (!/^[a-z0-9_]{3,16}$/.test(id)) throw new Error('아이디는 영문 소문자·숫자·_ 3~16자입니다.');
@@ -57,8 +64,8 @@ function cleanState(s) {
   if (!s || ![s.x, s.y, s.z, s.ry].every(Number.isFinite)) return null;
   return {
     n: String(s.n).slice(0, 12), x: s.x, y: s.y, z: s.z, ry: s.ry, al: !!s.al, fc: String(s.fc ?? '').slice(0, 8),
-    g: Array.isArray(s.g) ? [!!s.g[0], !!s.g[1]] : [false, false],
-    w: String(s.w).slice(0, 10), c: String(s.c).slice(0, 10), cr: !!s.cr, sh: !!s.sh, st: !!s.st, hp: count(s.hp), k: count(s.k), d: count(s.d), r: Number(s.r),
+    g: Array.isArray(s.g) ? [!!s.g[0], !!s.g[1]] : [false, false], pr: !!s.pr,
+    w: String(s.w).slice(0, 10), c: String(s.c).slice(0, 10), cr: !!s.cr, sh: !!s.sh, st: !!s.st, hp: count(s.hp), k: count(s.k), d: count(s.d), dm: Math.min(99999, count(s.dm)), r: Number(s.r),
     p: Array.isArray(s.p) ? s.p.slice(0, 3).map(count) : [0, 0, 0],
   };
 }
@@ -393,7 +400,7 @@ class Backend {
     const profile = blankProfile(p.nick.slice(0, 12));
     if (signed) { // 도장이 없는 예전 코드는 전적과 코인을 가져오지 않습니다
       for (const k of ['xp', 'kills', 'deaths', 'matches', 'wins']) profile[k] = count(p[k]);
-      Object.assign(profile, { coins: p.coins, owned: p.owned, load: p.load, buddies: p.buddies, identity: p.identity });
+      Object.assign(profile, { coins: p.coins, owned: p.owned, load: p.load, buddies: p.buddies, identity: p.identity, daily: p.daily, unlock: p.unlock });
     }
     this.accounts()[id] = { uid: a.uid.slice(0, 20), salt: a.salt, hash: a.hash, profile: normalize(profile) };
     await this.vault.setKey(id, key);
