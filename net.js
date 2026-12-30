@@ -3,11 +3,21 @@
 //  - 온라인 대전: PeerJS 를 이용한 브라우저끼리의 직접 연결(P2P)
 //    방에 먼저 들어온 사람이 '방장'이 되어 다른 사람들의 정보를 전달합니다.
 
-import { START_COINS, ITEMS, CLASSES } from './data.js?v=3';
+import { START_COINS, ITEMS, CLASSES } from './data.js?v=4';
+import { openVault } from './vault.js?v=4';
 
 const PEERJS_URL = 'https://unpkg.com/peerjs@1.5.5/dist/peerjs.min.js';
-const PREFIX = 'blockarena-lvz3r0-v3-'; // 다른 PeerJS 프로그램과 방 이름이 겹치지 않게
+export const PREFIX = 'blockarena-lvz3r0-v4-'; // 다른 PeerJS 프로그램과 방 이름이 겹치지 않게
 const MAX_PLAYERS = 8;
+// 공개 방 자리. 서버가 없으므로 정해진 자리들을 하나씩 두드려 보고 목록을 만듭니다
+export const PUBLIC_CODES = Array.from({ length: 12 }, (_, i) => 'PB' + String(i + 1).padStart(2, '0'));
+const FROM_GUEST = ['shot', 'throw', 'boom', 'kill', 'reflect', 'pad', 'chat']; // 방장이 그대로 전달하는 것
+const FOR_HOST = ['take', 'drop']; // 방장(심판)만 받는 것
+const cleanInfo = i => {
+  const mode = i?.mode === 'round' ? 'round' : 'dm';
+  const max = Math.min(MAX_PLAYERS, Math.max(2, Math.floor(i?.max) || MAX_PLAYERS));
+  return { mode, max, name: String(i?.name ?? '').slice(0, 16), listed: !!i?.listed };
+};
 const STALE_MS = 8000;
 
 const readJSON = (store, key, fallback) => {
@@ -22,6 +32,7 @@ function normalize(p) {
   p.coins = Number.isFinite(p.coins) ? Math.max(0, Math.floor(p.coins)) : START_COINS;
   p.owned = [...new Set([...STARTER, ...(Array.isArray(p.owned) ? p.owned : [])])].filter(id => Object.hasOwn(ITEMS, id));
   p.load = { ...DEFAULT_LOAD, ...p.load };
+  p.buddies = (Array.isArray(p.buddies) ? p.buddies : []).filter(b => typeof b?.code === 'string' && /^[A-Z2-9]{8}$/.test(b.code)).slice(0, 50);
   if (!Object.hasOwn(CLASSES, p.load.cls)) p.load.cls = 'acrobat';
   for (const slot of ['primary', 'secondary', 'melee', 'util'])
     if (!p.owned.includes(p.load[slot]) || ITEMS[p.load[slot]].slot !== slot) p.load[slot] = DEFAULT_LOAD[slot];
@@ -45,14 +56,15 @@ async function sha256(text) {
 function cleanState(s) {
   if (!s || ![s.x, s.y, s.z, s.ry].every(Number.isFinite)) return null;
   return {
-    n: String(s.n).slice(0, 12), x: s.x, y: s.y, z: s.z, ry: s.ry, al: !!s.al,
+    n: String(s.n).slice(0, 12), x: s.x, y: s.y, z: s.z, ry: s.ry, al: !!s.al, fc: String(s.fc ?? '').slice(0, 8),
+    g: Array.isArray(s.g) ? [!!s.g[0], !!s.g[1]] : [false, false],
     w: String(s.w).slice(0, 10), c: String(s.c).slice(0, 10), cr: !!s.cr, sh: !!s.sh, st: !!s.st, hp: count(s.hp), k: count(s.k), d: count(s.d), r: Number(s.r),
     p: Array.isArray(s.p) ? s.p.slice(0, 3).map(count) : [0, 0, 0],
   };
 }
 
 let peerLoading;
-function loadPeerJS() {
+export function loadPeerJS() {
   if (window.Peer) return Promise.resolve();
   return peerLoading ??= new Promise((resolve, reject) => {
     const tag = document.createElement('script');
@@ -89,7 +101,7 @@ class Room {
   onStatusCb = () => {};
   onLostCb = () => {};
 
-  constructor(net, code, uid) { this.net = net; this.code = code; this.uid = uid; }
+  constructor(net, code, uid, info) { this.net = net; this.code = code; this.uid = uid; this.info = cleanInfo(info); }
 
   // 방에 들어갑니다. 방장이 없으면 내가 방장이 됩니다.
   async connect(mustExist, tries) {
@@ -129,6 +141,7 @@ class Room {
           this.isHost = false;
           this.heard = Date.now();
           this.createdAt = m.createdAt;
+          this.info = cleanInfo(m.info);
           this.net.offset = m.now - Date.now(); // 방장의 시계에 맞춥니다
           this.players_.clear();
           for (const [uid, s] of m.players) this.store(uid, s);
@@ -160,9 +173,12 @@ class Room {
   }
 
   fromGuest(conn, m) {
+    if (m?.type === 'info') { // 방 목록을 만드는 사람에게 알려 줍니다
+      return conn.send({ type: 'info', info: this.info, n: this.conns.size + 1, host: this.mine?.n ?? '' });
+    }
     if (m?.type === 'hello') {
       const uid = String(m.uid).slice(0, 20);
-      if (uid === this.uid || (!this.conns.has(uid) && this.conns.size >= MAX_PLAYERS - 1)) {
+      if (uid === this.uid || (!this.conns.has(uid) && this.conns.size >= this.info.max - 1)) {
         conn.send({ type: 'full' });
         return setTimeout(() => conn.close(), 500);
       }
@@ -173,16 +189,19 @@ class Room {
       if (old && old !== conn) old.close();
       const players = [...this.players_].map(([k, v]) => [k, v.s]);
       if (this.mine) players.push([this.uid, this.mine]);
-      return conn.send({ type: 'welcome', createdAt: this.createdAt, now: this.net.now(), players });
+      return conn.send({ type: 'welcome', createdAt: this.createdAt, now: this.net.now(), info: this.info, players });
     }
     if (!conn.uid || this.conns.get(conn.uid) !== conn) return;
-    conn.heard = Date.now();
+    const t = conn.heard = Date.now();
+    if (t - (conn.since ?? 0) > 1000) { conn.since = t; conn.count = 0; }
+    if (++conn.count > 90) return; // 너무 많이 보내면 버립니다
     if (m.type === 'state') {
       this.store(conn.uid, m.s);
       this.broadcast({ type: 'state', uid: conn.uid, s: m.s }, conn.uid);
     } else if (m.type === 'event' && m.e) {
-      const e = { ...m.e, from: conn.uid };
-      this.broadcast({ type: 'event', e }, conn.uid);
+      const e = { ...m.e, from: conn.uid }; // 보낸 사람은 방장이 적습니다
+      if (FROM_GUEST.includes(e.type)) this.broadcast({ type: 'event', e }, conn.uid);
+      else if (!FOR_HOST.includes(e.type)) return;
       this.onEventCb(e);
     }
   }
@@ -268,20 +287,38 @@ class Room {
 }
 
 // ───────────────────────── 계정 ─────────────────────────
+const b64 = buf => btoa(String.fromCharCode(...new Uint8Array(buf)));
+const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+// 백업 코드에 도장을 찍는 열쇠. 비밀번호에서 만듭니다
+async function backupKey(pw, salt) {
+  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pw), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', iterations: 100000, salt: new TextEncoder().encode('blockarena-backup:' + salt) },
+    base, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign', 'verify']);
+}
+const BAD_CODE = '백업 코드가 올바르지 않습니다.';
+
 class Backend {
   id = null;
   offset = 0;
   listener = () => {};
+  queue = Promise.resolve();
+  ready = openVault().then(v => (this.vault = v));
 
-  accounts() { return readJSON(localStorage, 'fps.accounts', {}); }
-  save(all) { localStorage.setItem('fps.accounts', JSON.stringify(all)); }
+  accounts() { return this.vault?.accounts ?? {}; }
   find(id) { const all = this.accounts(); return Object.hasOwn(all, id) ? all[id] : null; }
+  persist(id) {
+    const copy = structuredClone(this.find(id));
+    this.queue = this.queue.then(() => this.vault.put(id, copy)).catch(e => console.error('저장 실패', e));
+    return this.queue;
+  }
   user() {
     const a = this.find(this.id);
-    return a ? { uid: a.uid, profile: normalize(a.profile) } : null;
+    return a ? { uid: a.uid, profile: normalize(structuredClone(a.profile)) } : null;
   }
-  onUser(cb) {
+  async onUser(cb) {
     this.listener = cb;
+    await this.ready;
+    this.vault.onChange(id => { if (id === this.id) this.listener(this.user(), true); });
     this.id = readJSON(sessionStorage, 'fps.session', null) ?? readJSON(localStorage, 'fps.last', null);
     cb(this.user());
   }
@@ -293,19 +330,22 @@ class Backend {
   }
   async register(id, pw, nick) {
     checkInput(id, pw, nick, true);
+    await this.ready;
     if (this.find(id)) throw new Error('이 기기에 이미 있는 아이디입니다.');
     const salt = crypto.getRandomValues(new Uint32Array(2)).join('-');
     const hash = await sha256(salt + pw);
     const uid = 'u' + [...crypto.getRandomValues(new Uint8Array(8))].map(b => b.toString(36)).join('').slice(0, 12);
-    const all = this.accounts();
-    all[id] = { uid, salt, hash, profile: blankProfile(nick) };
-    this.save(all);
+    this.accounts()[id] = { uid, salt, hash, profile: blankProfile(nick) };
+    await this.vault.setKey(id, await backupKey(pw, salt));
+    await this.persist(id);
     this.signIn(id);
   }
   async login(id, pw) {
     checkInput(id, pw, '', false);
+    await this.ready;
     const a = this.find(id);
     if (!a || a.hash !== await sha256(a.salt + pw)) throw new Error('아이디 또는 비밀번호가 틀립니다. (계정은 가입한 기기에만 있습니다)');
+    await this.vault.setKey(id, await backupKey(pw, a.salt));
     this.signIn(id);
   }
   async logout() {
@@ -315,37 +355,50 @@ class Backend {
     this.listener(null);
   }
   update(change) {
-    const all = this.accounts(), a = all[this.id];
+    const a = this.find(this.id);
     if (!a) return;
     change(normalize(a.profile));
-    this.save(all);
+    this.persist(this.id);
     this.listener(this.user(), true);
   }
   addStats(delta) {
-    this.update(p => { for (const k in delta) p[k] += delta[k]; });
+    this.update(p => { for (const k in delta) if (delta[k] > 0) p[k] += Math.min(1000, delta[k]); });
   }
 
   // 계정을 다른 기기로 옮기기
-  backupCode() {
-    const json = JSON.stringify({ id: this.id, account: this.find(this.id) });
-    return btoa(String.fromCharCode(...new TextEncoder().encode(json)));
+  async backupCode() {
+    const key = await this.vault.getKey(this.id);
+    if (!key) throw new Error('로그아웃한 뒤 다시 로그인하면 백업 코드를 만들 수 있습니다.');
+    const body = new TextEncoder().encode(JSON.stringify({ id: this.id, account: this.find(this.id) }));
+    return `v2.${b64(body)}.${b64(await crypto.subtle.sign('HMAC', key, body))}`;
   }
-  restore(code) {
-    let data;
-    try { data = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(code.trim()), c => c.charCodeAt(0)))); }
-    catch { throw new Error('백업 코드가 올바르지 않습니다.'); }
+  async restore(code, pw) {
+    await this.ready;
+    const signed = code.trim().startsWith('v2.');
+    let data, body, sig;
+    try {
+      const parts = code.trim().split('.');
+      body = unb64(signed ? parts[1] : parts[0]);
+      if (signed) sig = unb64(parts[2]);
+      data = JSON.parse(new TextDecoder().decode(body));
+    } catch { throw new Error(BAD_CODE); }
     const { id, account: a } = data || {}, p = a?.profile;
     if (!/^[a-z0-9_]{3,16}$/.test(id) || ![a?.uid, a?.salt, a?.hash, p?.nick].every(v => typeof v === 'string'))
-      throw new Error('백업 코드가 올바르지 않습니다.');
+      throw new Error(BAD_CODE);
+    if (a.hash !== await sha256(a.salt + pw)) throw new Error('비밀번호가 틀립니다.');
+    const key = await backupKey(pw, a.salt);
+    if (signed && !await crypto.subtle.verify('HMAC', key, sig, body)) throw new Error('백업 코드의 내용이 바뀌어 있어 가져올 수 없습니다.');
     const old = this.find(id);
     if (old && old.hash !== a.hash) throw new Error('이 기기에 같은 아이디의 다른 계정이 있습니다.');
     const profile = blankProfile(p.nick.slice(0, 12));
-    for (const k of ['xp', 'kills', 'deaths', 'matches', 'wins']) profile[k] = count(p[k]);
-    const all = this.accounts();
-    Object.assign(profile, { coins: p.coins, owned: p.owned, load: p.load });
-    all[id] = { uid: a.uid.slice(0, 20), salt: a.salt, hash: a.hash, profile: normalize(profile) };
-    this.save(all);
-    return id;
+    if (signed) { // 도장이 없는 예전 코드는 전적과 코인을 가져오지 않습니다
+      for (const k of ['xp', 'kills', 'deaths', 'matches', 'wins']) profile[k] = count(p[k]);
+      Object.assign(profile, { coins: p.coins, owned: p.owned, load: p.load, buddies: p.buddies, identity: p.identity });
+    }
+    this.accounts()[id] = { uid: a.uid.slice(0, 20), salt: a.salt, hash: a.hash, profile: normalize(profile) };
+    await this.vault.setKey(id, key);
+    await this.persist(id);
+    return { id, signed };
   }
 
   // 순위표: 이 기기의 계정 + 방에서 만난 친구
@@ -363,13 +416,54 @@ class Backend {
   }
   now() { return Date.now() + this.offset; }
 
-  async join(code, mustExist = false) {
-    const room = new Room(this, code, this.user().uid);
+  async join(code, mustExist = false, info) {
+    const room = new Room(this, code, this.user().uid, info);
     try { await room.connect(mustExist, 3); }
     catch (e) { room.leave(); throw e; }
     room.watch();
     return room;
   }
+  async createPublic(info) {
+    await loadPeerJS();
+    for (const code of [...PUBLIC_CODES].sort(() => Math.random() - .5)) {
+      const room = new Room(this, code, this.user().uid, { ...info, listed: true });
+      try {
+        room.becomeHost(await openPeer(PREFIX + code));
+        room.watch();
+        return room;
+      } catch (e) { if (e.type !== 'unavailable-id') throw e; }
+    }
+    throw new Error('공개 방 자리가 모두 찼습니다. 목록에서 골라 들어가 주세요.');
+  }
+  // 열려 있는 공개 방 목록. 연결이 빠른(가까운) 순서
+  async browse() {
+    await loadPeerJS();
+    const peer = await openPeer(), found = [], waiting = new Map();
+    peer.on('error', e => { // 비어 있는 자리는 바로 넘어갑니다
+      if (e.type === 'peer-unavailable') for (const [code, finish] of waiting) if (String(e.message).includes(PREFIX + code)) finish();
+    });
+    await Promise.all(PUBLIC_CODES.map(code => new Promise(done => {
+      const conn = peer.connect(PREFIX + code, { reliable: true, serialization: 'json' });
+      let sent = 0;
+      const finish = () => { if (!waiting.delete(code)) return; clearTimeout(timer); conn.close(); done(); };
+      const timer = setTimeout(finish, 3500);
+      waiting.set(code, finish);
+      conn.on('open', () => { sent = performance.now(); conn.send({ type: 'info' }); });
+      conn.on('data', m => {
+        if (m?.type === 'info' && waiting.has(code))
+          found.push({ code, ...cleanInfo(m.info), n: count(m.n), host: String(m.host).slice(0, 12), ping: Math.round(performance.now() - sent) });
+        finish();
+      });
+    })));
+    peer.destroy();
+    return found.sort((a, b) => a.ping - b.ping);
+  }
 }
 
-export const createBackend = () => new Backend();
+// 게임이 시작할 때 한 번만 만듭니다. 콘솔에서 새로 만들어 코인을 고치는 것을 막습니다
+let made = false;
+export const createBackend = () => {
+  if (made) throw new Error('이미 만들었습니다.');
+  made = true;
+  return new Backend();
+};

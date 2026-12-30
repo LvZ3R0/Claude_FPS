@@ -1,7 +1,11 @@
 // 경기 진행: 이동, 사격, 근접, 유틸, 어빌리티, 봇, 화면 표시, 조작
-import { ROUND, BREAK, ITEMS, CLASSES, MAP, SPAWNS } from './data.js?v=3';
-import { mul, T, RX, RY } from './render.js?v=3';
-import { ICONS } from './icons.js?v=3';
+import { ROUND, BREAK, ITEMS, CLASSES, DROPS, MAP, HALF, SPAWNS } from './data.js?v=4';
+import { createReferee, WIN_SCORE } from './world.js?v=4';
+import { newGear, selected, cycle, canTake, equip, spend, spoils, absorb, renderBag } from './inventory.js?v=4';
+import { createGuard } from './guard.js?v=4';
+import { createChat, cleanText } from './chat.js?v=4';
+import { mul, T, RX, RY } from './render.js?v=4';
+import { ICONS } from './icons.js?v=4';
 
 const $ = id => document.getElementById(id);
 const el = (tag, text, cls) => {
@@ -15,6 +19,7 @@ const show = (id, on) => { $(id).hidden = !on; };
 
 let ctx;               // { net, R, settings, images, user(), onExit(message) }
 let G = null;          // 경기 중일 때만 존재
+let chat;
 const keys = new Set();
 const input = { fire: false, pulled: false, ads: false, mx: 0, my: 0, sprint: false };
 export const isTouch = matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 1;
@@ -31,7 +36,7 @@ const overlaps = (p, b) =>
 function move(ent, dx, dz, dt) {
   const p = ent.pos;
   for (const [axis, delta] of [[0, dx], [2, dz]]) {
-    p[axis] = clamp(p[axis] + delta, -20.1, 20.1); // 높이 올라가도 담장 밖으로는 못 나감
+    p[axis] = clamp(p[axis] + delta, -(HALF - .4), HALF - .4); // 높이 올라가도 담장 밖으로는 못 나감
     for (const b of SOLIDS) if (overlaps(p, b)) {
       const top = b.max[1], rise = top - p[1]; // 낮은 턱은 자동으로 올라갑니다
       if (ent.ground && rise <= .6 && !SOLIDS.some(o => overlaps([p[0], top, p[2]], o))) p[1] = top;
@@ -61,9 +66,9 @@ function rayBox(o, d, min, max) {
   return near;
 }
 function wallDistance(o, d) {
-  let t = d[1] < 0 ? -o[1] / d[1] : 80;
+  let t = d[1] < 0 ? -o[1] / d[1] : 100;
   for (const b of SOLIDS) t = Math.min(t, rayBox(o, d, b.min, b.max));
-  return Math.min(t, 80);
+  return Math.min(t, 100);
 }
 function hitTest(o, d, target, limit) {
   const p = target.pos, neck = target.crouch ? 1.02 : 1.42;
@@ -136,12 +141,20 @@ function gunSound(id, vol = 1) {
 const now = () => (G.room ? ctx.net.now() : Date.now());
 const freshGun = id => ({ id, ammo: ITEMS[id].mag || 0 });
 
-export function initMatch(context) { ctx = context; bindInput(); }
+export function initMatch(context) {
+  if (ctx) return; // 한 번만
+  ctx = context;
+  chat = createChat({ send: sendChat, onClose: () => closeOverlay() });
+  bindInput();
+}
 
-export function startMatch(room) {
+export function startMatch(room, options = {}) {
+  if (G) return;
   const load = ctx.user().profile.load;
+  const mode = room ? room.info.mode : options.mode === 'round' ? 'round' : 'dm';
   G = {
-    room, start: room ? room.createdAt : Date.now(), joined: 0, round: -1, over: false, k: 0, d: 0, streak: 0,
+    room, mode, ref: null, world: { loot: [], match: null }, inv: newGear(load.util), guard: createGuard(canSee),
+    aimed: new Map(), credited: new Map(), pending: new Map(), rejected: new Map(), phaseKey: '', speedUntil: 0, overlay: false, pick: null, worldAt: 0, shown: '', start: room ? room.createdAt : Date.now(), joined: 0, round: -1, over: false, k: 0, d: 0, streak: 0,
     me: { pos: [0, 0, 0], vy: 0, vx: 0, vz: 0, ground: true, yaw: 0, pitch: 0, hp: 100, alive: true, respawn: 0, hurtAt: 0, safeUntil: 0, crouch: false, slide: 0, dash: 0 },
     load, cls: CLASSES[load.cls], guns: [], slot: 0, prevSlot: 0, util: 0,
     cooldown: 0, reloading: 0, kick: 0, punch: 0, bloom: 0, swing: 0, flashShot: 0, ads: 0, sway: [0, 0], bob: 0,
@@ -151,8 +164,8 @@ export function startMatch(room) {
   };
   G.joined = now();
   if (!room) {
-    const kinds = ['mirror', 'ghost', 'berserker', 'hunter'], guns = ['rifle', 'smg', 'shotgun', 'rifle'];
-    for (let i = 0; i < 4; i++) {
+    const kinds = ['mirror', 'ghost', 'berserker', 'hunter', 'builder', 'acrobat'], guns = ['rifle', 'smg', 'shotgun', 'rifle', 'smg', 'rifle'];
+    for (let i = 0; i < (mode === 'round' ? 1 : 6); i++) {
       const bot = { id: 'bot' + i, n: `봇 ${i + 1}`, cls: kinds[i], w: guns[i], pos: [0, 0, 0], vy: 0, ground: true, yaw: 0, k: 0, d: 0, goal: [0, 0], think: 0, shootAt: 0, phase: 0, stun: 0, skillAt: 0, skill: 0 };
       respawnBot(bot);
       G.bots.push(bot);
@@ -161,12 +174,16 @@ export function startMatch(room) {
     room.onEvent(onEvent);
     room.onStatus(feed);
     room.onLost(message => leaveMatch(message));
-    G.sendTimer = setInterval(sendState, 80); // 1초에 약 12번 내 위치 전송
   }
+  G.sendTimer = setInterval(netTick, 80); // 1초에 약 12번 내 위치 전송
   spawn();
+  if (mode === 'round' && room && !room.isHost) sitOut(); // 진행 중인 라운드에는 다음부터 참여
+  hostTick();
   show('hud', true); show('touch', isTouch);
   $('feed').replaceChildren(); $('tags').replaceChildren(); $('banner').textContent = '';
-  $('roomInfo').textContent = room ? (room.code.startsWith('PUB') ? '공개 방' : `방 코드 ${room.code}`) : '봇 연습';
+  chat.clear();
+  const where = !room ? '봇 연습' : room.info.max === 2 ? '1:1 대결' : room.info.listed ? `공개 방 ${room.code}` : `방 코드 ${room.code}`;
+  $('roomInfo').textContent = `${where}  ${mode === 'round' ? `${WIN_SCORE}점 내기` : '데스매치'}`;
   buildSlots();
   if (!isTouch) lockPointer();
 }
@@ -176,12 +193,14 @@ export function leaveMatch(message = '') {
   clearInterval(G.sendTimer);
   G.room?.leave();
   G = null;
+  chat.clear();
+  $('bag').hidden = true;
   SOLIDS = MAP;
   input.fire = input.ads = input.sprint = false;
   input.mx = input.my = 0;
   keys.clear();
   document.exitPointerLock?.();
-  for (const id of ['hud', 'touch', 'pause', 'board', 'stick']) show(id, false);
+  for (const id of ['hud', 'touch', 'pause', 'board', 'stick', 'pickBtn']) show(id, false);
   ctx.onExit(message);
 }
 
@@ -190,12 +209,134 @@ function sendState() {
   const m = G.me, r = v => Math.round(v * 100) / 100;
   G.room.send({
     n: ctx.user().profile.nick, x: r(m.pos[0]), y: r(m.pos[1]), z: r(m.pos[2]), ry: r(m.yaw),
-    al: m.alive, w: G.guns[G.slot].id, c: G.load.cls, cr: m.crouch, sh: performance.now() < G.shieldUntil, st: G.stealth, hp: Math.ceil(m.hp),
+    al: m.alive, w: G.guns[G.slot].id, fc: ctx.user().profile.identity?.code ?? '', g: [G.inv.head > 0, G.inv.body > 0], c: G.load.cls, cr: m.crouch, sh: performance.now() < G.shieldUntil, st: G.stealth, hp: Math.ceil(m.hp),
     k: G.k, d: G.d, r: G.round, t: Math.floor(ctx.net.now()),
   });
 }
 
 const enemies = () => (G.room ? [...G.others.values()] : G.bots);
+const match = () => G.world.match;
+// 라운드 방식에서는 '진행 중'과 '상대 대기'일 때만 다칠 수 있습니다
+const fighting = () => !G.over && (G.mode !== 'round' || ['wait', 'live'].includes(match()?.phase));
+const frozen = () => G.mode === 'round' && match()?.phase === 'count';
+
+function players() {
+  const me = { id: ctx.user().uid, alive: G.me.alive, hp: Math.ceil(G.me.hp), pos: G.me.pos };
+  if (!G.room) return [me, ...G.bots.map(b => ({ id: b.id, alive: b.alive, hp: b.hp, pos: b.pos }))];
+  return [me, ...[...G.room.players()].map(([id, x]) => ({ id, alive: x.al, hp: x.hp, pos: [x.x, x.y, x.z] }))];
+}
+function hostTick() {
+  if (!G) return;
+  if (G.room && !G.room.isHost) { G.ref = null; return; }
+  G.ref ??= createReferee(G.mode, G.world.match ? G.world : null); // 방장이 바뀌면 이어받습니다
+  const changed = G.ref.tick(G.room ? ctx.net.now() : Date.now(), players());
+  G.world = G.ref.state;
+  if (G.room && (changed || performance.now() - G.worldAt > 1000)) {
+    G.worldAt = performance.now();
+    G.room.emit({ type: 'world', loot: G.world.loot, match: G.world.match });
+  }
+}
+function netTick() { hostTick(); sendState(); }
+
+// 방장이 보낸 내용도 모양을 확인합니다
+function readWorld(e) {
+  const x = e.match;
+  if (!Array.isArray(e.loot) || !x || !['wait', 'count', 'live', 'end', 'over'].includes(x.phase)) return;
+  G.world = {
+    loot: e.loot.slice(0, 60).filter(i => Object.hasOwn(DROPS, i?.k) && Array.isArray(i.p) && i.p.every(Number.isFinite)),
+    match: { phase: x.phase, round: Number(x.round) || 0, scores: { ...x.scores }, until: Number(x.until) || 0, winner: x.winner ?? null, roster: Array.isArray(x.roster) ? x.roster : [] },
+  };
+}
+
+// ═════════════ 아이템 ═════════════
+function sendDrop(kinds) {
+  if (!kinds.length) return;
+  const p = G.me.pos.map(v => Math.round(v * 100) / 100);
+  if (G.ref) G.ref.drop(ctx.user().uid, kinds, p);
+  else G.room?.emit({ type: 'drop', kinds, p });
+}
+function requestTake(item) {
+  const t = performance.now();
+  if (t - (G.pending.get(item.id) ?? -1e9) < 500) return;
+  G.pending.set(item.id, t);
+  if (G.ref) {
+    const k = G.ref.take({ id: ctx.user().uid, alive: G.me.alive, pos: G.me.pos }, item.id);
+    if (k) receive(k);
+  } else G.room?.emit({ type: 'take', iid: item.id });
+}
+function receive(k) {
+  const d = DROPS[k];
+  if (!d || !G.me.alive) return;
+  if (d.type === 'weapon') {
+    const slot = ITEMS[k].slot, i = ['primary', 'secondary', 'melee'].indexOf(slot), old = G.inv.weapons[slot];
+    G.guns[i] = freshGun(k);
+    G.inv.weapons[slot] = k;
+    if (i === G.slot) { G.reloading = 0; G.draw = 1; G.cooldown = .25; input.ads = false; }
+    if (old) sendDrop([old]);
+    buildSlots();
+  } else {
+    const old = equip(G.inv, k);
+    if (old) sendDrop([old]);
+    refreshUtil();
+  }
+  tone(720, .08, .1, 'triangle'); tone(1080, .12, .1, 'triangle', .06);
+  feed(`획득: ${d.name}`);
+  if (!$('bag').hidden) drawBag();
+}
+// 가까이 있는 아이템 줍기
+function updateLoot() {
+  let ask = null;
+  const m = G.me;
+  if (m.alive && !G.over && !frozen()) for (const item of G.world.loot) {
+    if (Math.hypot(item.p[0] - m.pos[0], item.p[2] - m.pos[2]) > 1.3 || Math.abs(item.p[1] - m.pos[1]) > 1.6) continue;
+    const how = canTake(G.inv, item.k, G.guns);
+    if (how === 'auto') requestTake(item);
+    else if (how === 'ask') ask ??= item;
+  }
+  G.pick = ask;
+  show('pickBtn', !!ask);
+  if (ask) setText('pickBtn', `${DROPS[ask.k].name} ${DROPS[ask.k].type === 'feet' ? '바꿔 신기' : '줍기'}`);
+}
+
+// ═════════════ 채팅·가방 ═════════════
+function sendChat(text) {
+  if (!G) return;
+  chat.add(ctx.user().profile.nick, text, true);
+  G.room?.emit({ type: 'chat', from: ctx.user().uid, text });
+}
+function openOverlay() {
+  G.overlay = true;
+  input.fire = input.ads = input.sprint = false;
+  input.mx = input.my = 0;
+  keys.clear();
+  show('stick', false);
+  if (!isTouch) document.exitPointerLock?.();
+}
+function closeOverlay() {
+  if (!G) return;
+  G.overlay = false;
+  $('bag').hidden = true;
+  if (!isTouch && $('pause').hidden) lockPointer();
+}
+function openChat() {
+  if (!G || !$('pause').hidden) return;
+  $('bag').hidden = true;
+  openOverlay();
+  chat.open(!isTouch);
+}
+const drawBag = () => renderBag($('bag'), G.inv, G.guns, ctx.images, {
+  onSelect: i => { G.inv.sel = i; refreshUtil(); closeOverlay(); },
+  onClose: closeOverlay,
+});
+function toggleBag() {
+  if (!G || !$('pause').hidden) return;
+  if (!$('bag').hidden) return closeOverlay();
+  chat.close();
+  openOverlay();
+  drawBag();
+  $('bag').hidden = false;
+}
+
 
 function safeSpot() {
   let best = SPAWNS[0], score = -1; // 다른 사람에게서 가장 먼 출발점
@@ -205,20 +346,32 @@ function safeSpot() {
   }
   return best;
 }
+function roundSpot(id) {
+  const ids = [ctx.user().uid, ...enemies().map(e => e.id)].sort();
+  return SPAWNS[((match()?.round ?? 0) * 2 + ids.indexOf(id)) % SPAWNS.length];
+}
+function sitOut() {
+  G.me.alive = false;
+  G.me.hp = 0;
+  G.me.respawn = Infinity;
+}
 function spawn() {
-  const m = G.me, [x, z] = safeSpot();
+  const m = G.me, [x, z] = G.mode === 'round' && match() && match().phase !== 'wait' ? roundSpot(ctx.user().uid) : safeSpot();
   G.cls = CLASSES[G.load.cls];
   Object.assign(m, { pos: [x, 0, z], vx: 0, vy: 0, vz: 0, yaw: Math.atan2(x, z), pitch: 0, hp: G.cls.hp, alive: true, safeUntil: performance.now() + 1500, crouch: false, slide: 0, dash: 0 });
   G.guns = [freshGun(G.load.primary), freshGun(G.load.secondary), freshGun(G.load.melee)];
   G.slot = G.prevSlot = 0;
-  G.util = ITEMS[G.load.util].count;
+  G.inv = newGear(G.load.util);
+  G.speedUntil = 0;
   G.reloading = G.blind = G.punch = G.bloom = 0;
   G.shieldUntil = G.rageUntil = G.stealthUntil = 0;
   G.stealth = G.jump = false;
   input.ads = false;
+  if (G.shown) { buildSlots(); if (!$('bag').hidden) drawBag(); }
 }
 function respawnBot(b) {
-  const [x, z] = G.bots.length ? safeSpot() : SPAWNS[1 + Math.floor(Math.random() * 7)];
+  const [x, z] = G.mode === 'round' && match() && match().phase !== 'wait' ? roundSpot(b.id)
+    : G.bots.length ? safeSpot() : SPAWNS[1 + Math.floor(Math.random() * (SPAWNS.length - 1))];
   Object.assign(b, { pos: [x, 0, z], vy: 0, hp: CLASSES[b.cls].hp, alive: true, respawn: 0, stun: 0, skill: 0, shield: false, stealth: false });
 }
 
@@ -240,8 +393,9 @@ function banner(title, sub = '') {
 
 function hurtMe(dmg, fromId, fromName, head, fromPos, how) {
   const m = G.me, t = performance.now();
-  if (!m.alive || G.over || t < m.safeUntil) return;
+  if (!m.alive || !fighting() || t < m.safeUntil) return;
   if (G.load.cls === 'builder' && how === '수류탄') dmg = Math.round(dmg * .5);
+  dmg = absorb(G.inv, dmg, head);
   G.loudAt = t; // 맞으면 잠깐 모습이 드러남
   m.hp -= dmg;
   m.hurtAt = t;
@@ -252,7 +406,9 @@ function hurtMe(dmg, fromId, fromName, head, fromPos, how) {
   const myName = ctx.user().profile.nick, myId = ctx.user().uid;
   m.hp = 0;
   m.alive = false;
-  m.respawn = 3;
+  m.respawn = G.mode === 'round' && match()?.phase !== 'wait' ? Infinity : 3;
+  sendDrop(spoils(G.inv)); // 주운 것은 그 자리에 떨어집니다
+  G.inv = newGear(G.load.util);
   G.d++;
   G.streak = 0;
   input.ads = false;
@@ -277,46 +433,83 @@ function gotKill(name, head, how) {
 // 내가 상대를 맞혔을 때
 function dealDamage(target, dmg, head) {
   if (target.shield && !current().melee) dmg = '반사';
+  G.aimed.set(target.id, performance.now());
   G.hitTime = head ? .2 : .13;
   G.numbers.push({ p: [target.pos[0], target.pos[1] + 2.05, target.pos[2]], v: dmg, head, t: .7 });
   tone(head ? 1900 : 1250, .05, .09, 'sine');
 }
 const reflecting = () => performance.now() < G.shieldUntil;
 function damageBot(b, dmg, head, how, gun = false) {
-  if (!b.alive) return;
+  if (!b.alive || !fighting()) return;
   if (gun && b.shield) return hurtMe(Math.round(dmg * .5), b.id, b.n, false, b.pos, '반사');
   if (b.cls === 'mirror' && performance.now() > b.skillAt) { b.skillAt = performance.now() + 9000; b.skill = 2; b.shield = true; }
   b.hp -= dmg;
   if (b.hp <= 0) {
     b.alive = false;
-    b.respawn = 3;
+    b.respawn = G.mode === 'round' ? Infinity : 3;
     b.d++;
     gotKill(b.n, head, how);
   }
 }
 
+// 말이 안 되는 공격을 보낸 상대를 알려 줍니다
+function suspicious(id) {
+  const n = (G.rejected.get(id) ?? 0) + 1;
+  G.rejected.set(id, n);
+  if (n === 4) feed(`${G.others.get(id)?.n ?? '상대'}의 수상한 공격을 무시하고 있습니다`);
+}
+const finite3 = v => Array.isArray(v) && v.length === 3 && v.every(Number.isFinite);
+const word = v => String(v ?? '').slice(0, 12);
+
 function onEvent(e) {
-  if (!G) return;
-  const myId = ctx.user().uid, hit = e.hits?.[myId], dist = p => Math.hypot(p[0] - G.me.pos[0], p[2] - G.me.pos[2]);
-  if (e.type === 'shot' && Array.isArray(e.o)) {
-    if (!ITEMS[e.w]?.melee) addTracer(e.o, e.e);
+  if (!G || !e || typeof e !== 'object') return;
+  if (!e.from) { // 방장만 보낼 수 있는 것
+    if (e.type === 'world' && !G.room.isHost) readWorld(e);
+    else if (e.type === 'got' && e.to === ctx.user().uid) receive(e.k);
+    if (e.type === 'world' || e.type === 'got') return;
+  }
+  const myId = ctx.user().uid, hit = e.hits?.[myId], sender = G.others.get(e.from);
+  const dist = p => Math.hypot(p[0] - G.me.pos[0], p[2] - G.me.pos[2]);
+  if (e.type === 'shot') {
+    if (!G.guard.shot(e, hit, sender, G.me)) return hit && suspicious(e.from);
+    if (!ITEMS[e.w].melee) addTracer(e.o, e.e);
     gunSound(e.w, clamp(1 - dist(e.o) / 45, 0, 1));
-    if (hit && reflecting() && !ITEMS[e.w]?.melee) { // 총알을 쏜 사람에게 돌려보냅니다
+    if (hit && reflecting() && !ITEMS[e.w].melee) { // 총알을 쏜 사람에게 돌려보냅니다
+      G.aimed.set(e.from, performance.now());
       G.room.emit({ type: 'reflect', from: myId, n: ctx.user().profile.nick, to: e.from, dmg: Math.round(hit.dmg * .5), t: Math.floor(now()) });
       tone(1500, .12, .14, 'triangle');
-    } else if (hit) hurtMe(clamp(hit.dmg, 0, 250), e.from, e.n, hit.head, e.o, ITEMS[e.w]?.name || '무기');
-  } else if (e.type === 'throw' && Array.isArray(e.p) && Array.isArray(e.v) && ITEMS[e.kind]) {
-    G.nades.push({ kind: e.kind, p: [...e.p], v: [...e.v], t: 1.6, mine: false });
-  } else if (e.type === 'boom' && Array.isArray(e.p)) {
+    } else if (hit) hurtMe(hit.dmg, e.from, word(e.n), !!hit.head, e.o, ITEMS[e.w].name);
+  } else if (e.type === 'throw') {
+    if (['frag', 'smoke', 'flash'].includes(e.kind) && finite3(e.p) && finite3(e.v) && G.guard.noteThrow(e.from))
+      G.nades.push({ kind: e.kind, p: [...e.p], v: [...e.v], t: 1.6, mine: false });
+  } else if (e.type === 'boom') {
+    if (!['frag', 'smoke', 'flash'].includes(e.kind) || !G.guard.boom(e, hit, G.me)) return hit && suspicious(e.from);
     detonate(e.kind, e.p);
-    if (hit) hurtMe(clamp(hit.dmg, 0, 250), e.from, e.n, false, e.p, '수류탄');
+    if (hit && e.kind === 'frag') hurtMe(hit.dmg, e.from, word(e.n), false, e.p, '수류탄');
   } else if (e.type === 'reflect') {
-    if (e.to === myId) hurtMe(clamp(e.dmg, 0, 250), e.from, e.n, false, G.others.get(e.from)?.pos, '반사');
-  } else if (e.type === 'pad' && Array.isArray(e.p) && e.p.every(Number.isFinite)) {
-    addPad(e.p);
+    const mine = performance.now() - (G.aimed.get(e.from) ?? -1e9) < 2500; // 내가 정말 쏜 상대만
+    if (e.to === myId && mine && e.dmg >= 0 && e.dmg <= 150 && G.guard.paced(`${e.from}:reflect`, .05, 8))
+      hurtMe(e.dmg, e.from, word(e.n), false, sender?.pos, '반사');
+  } else if (e.type === 'pad') {
+    if (sender?.cls === 'builder' && finite3(e.p) && Math.hypot(e.p[0] - sender.pos[0], e.p[2] - sender.pos[2]) < 6 && G.guard.paced(`${e.from}:pad`, 8, 2)) addPad(e.p);
+  } else if (e.type === 'chat') {
+    if (sender && G.guard.paced(`${e.from}:chat`, 1.2, 4)) { chat.add(sender.n, cleanText(e.text)); tone(880, .06, .06, 'sine'); }
+  } else if (e.type === 'take') {
+    if (!G.ref || !sender) return;
+    const x = G.room.players().get(e.from);
+    const k = x && G.ref.take({ id: e.from, alive: x.al, pos: [x.x, x.y, x.z] }, e.iid);
+    if (k) G.room.emit({ type: 'got', to: e.from, k });
+  } else if (e.type === 'drop') {
+    const x = G.ref && G.room.players().get(e.from);
+    if (x && finite3(e.p) && Math.hypot(e.p[0] - x.x, e.p[2] - x.z) < 8) G.ref.drop(e.from, e.kinds, e.p);
   } else if (e.type === 'kill') {
-    if (e.to === myId && e.from !== myId) gotKill(e.vn, e.head, e.how);
-    else feed(`${e.kn}  ▸ ${e.how} ▸  ${e.vn}`);
+    if (e.to === myId && e.from !== myId) {
+      // 내가 때린 적이 없는 상대의 '처치' 알림은 인정하지 않습니다
+      const t = performance.now();
+      if (t - (G.aimed.get(e.from) ?? -1e9) > 8000 || t - (G.credited.get(e.from) ?? -1e9) < 2500) return;
+      G.credited.set(e.from, t);
+      gotKill(word(e.vn), !!e.head, word(e.how));
+    } else feed(`${word(e.kn)}  ▸ ${word(e.how)} ▸  ${word(e.vn)}`);
   }
 }
 
@@ -425,16 +618,25 @@ function swap(slot) {
 
 // ═════════════ 유틸과 어빌리티 ═════════════
 function useUtil() {
-  const m = G.me, id = G.load.util;
-  if (!m.alive || G.over || G.util <= 0 || G.cooldown > 0) return;
-  if (id === 'medkit') {
+  const m = G.me, id = selected(G.inv)?.k;
+  if (!m.alive || G.over || frozen() || !id || G.cooldown > 0) return;
+  if (id === 'medkit' || id === 'bandage') {
     if (m.hp >= G.cls.hp) return;
-    G.util--;
-    m.hp = Math.min(G.cls.hp, m.hp + 70);
+    m.hp = Math.min(G.cls.hp, m.hp + (id === 'medkit' ? 70 : 35));
+    G.cooldown = .4;
     tone(520, .15, .12, 'sine'); tone(780, .2, .12, 'sine', .1);
-    return;
+    spend(G.inv);
+    return refreshUtil();
   }
-  G.util--;
+  if (id === 'drink') {
+    G.speedUntil = performance.now() + 8000;
+    G.cooldown = .4;
+    tone(400, .3, .12, 'sawtooth'); tone(900, .2, .1, 'square', .1);
+    spend(G.inv);
+    return refreshUtil();
+  }
+  spend(G.inv);
+  refreshUtil();
   G.cooldown = .6;
   m.safeUntil = G.stealthUntil = 0;
   G.loudAt = performance.now();
@@ -524,7 +726,7 @@ function placePad() {
 
 function useAbility() {
   const m = G.me, t = performance.now();
-  if (!m.alive || G.over || t < G.abilityAt) return;
+  if (!m.alive || G.over || frozen() || t < G.abilityAt) return;
   const c = G.cls;
   if (c.icon === 'pad' && !placePad()) return banner('여기엔 만들 수 없습니다');
   G.abilityAt = t + c.cd * 1000;
@@ -549,6 +751,7 @@ function updateBots(dt) {
   const m = G.me, t = performance.now();
   for (const b of G.bots) {
     if (!b.alive) { if ((b.respawn -= dt) <= 0) respawnBot(b); continue; }
+    if (frozen()) continue;
     if (b.skill > 0 && (b.skill -= dt) <= 0) b.shield = b.stealth = false;
     if (b.cls === 'ghost' && t > b.skillAt) { b.skillAt = t + 11000; b.skill = 4; b.stealth = true; }
     if ((b.stun -= dt) > 0) { b.yaw += dt * 5; b.shootAt = t + 700; continue; }
@@ -556,7 +759,8 @@ function updateBots(dt) {
     const see = m.alive && !G.stealth && canSee(from, eyeOf(m)) && !smoked(from, eyeOf(m));
     if ((b.think -= dt) <= 0 || Math.hypot(b.goal[0] - b.pos[0], b.goal[1] - b.pos[2]) < 1) {
       b.think = 2 + Math.random() * 3;
-      b.goal = [Math.random() * 36 - 18, Math.random() * 36 - 18];
+      // 가끔은 플레이어 쪽으로 찾아옵니다
+      b.goal = Math.random() < (G.mode === 'round' ? .7 : .25) ? [m.pos[0] + Math.random() * 8 - 4, m.pos[2] + Math.random() * 8 - 4] : [Math.random() * 60 - 30, Math.random() * 60 - 30];
     }
     const gx = b.goal[0] - b.pos[0], gz = b.goal[1] - b.pos[2], len = Math.hypot(gx, gz) || 1;
     const bx = b.pos[0], bz = b.pos[2];
@@ -565,7 +769,7 @@ function updateBots(dt) {
     if (b.ground && Math.hypot(b.pos[0] - bx, b.pos[2] - bz) < dt) { b.vy = 6.5; b.think = Math.min(b.think, .8); }
     b.yaw = see ? Math.atan2(b.pos[0] - m.pos[0], b.pos[2] - m.pos[2]) : Math.atan2(-gx, -gz);
     if (!see) b.shootAt = t + 700; // 발견 후 잠깐 뜸을 들입니다
-    else if (t > b.shootAt && !G.over) {
+    else if (t > b.shootAt && fighting()) {
       b.shootAt = t + 500 + Math.random() * 500;
       b.stealth = false;
       const dist = Math.hypot(m.pos[0] - b.pos[0], m.pos[2] - b.pos[2]);
@@ -588,29 +792,85 @@ function syncOthers(dt) {
     o.yaw += angleDiff(s.ry, o.yaw) * k;
     const moved = Math.hypot(o.pos[0] - bx, o.pos[2] - bz);
     o.phase = moved > dt ? o.phase + Math.min(moved, 1) * 2.2 : 0;
-    Object.assign(o, { n: s.n, alive: s.al, w: s.w, cls: s.c, crouch: s.cr, shield: s.sh, stealth: s.st, hp: s.hp, k: s.r === G.round ? s.k : 0, d: s.r === G.round ? s.d : 0 });
+    Object.assign(o, { n: s.n, fc: s.fc, gear: s.g, alive: s.al, w: s.w, cls: s.c, crouch: s.cr, shield: s.sh, stealth: s.st, hp: s.hp, k: s.r === G.round ? s.k : 0, d: s.r === G.round ? s.d : 0 });
   }
   for (const id of G.others.keys()) if (!list.has(id)) G.others.delete(id);
 }
 
 // ═════════════ 점수와 시간 ═════════════
-const standings = () => [
-  { n: ctx.user().profile.nick, k: G.k, d: G.d, mine: true },
-  ...enemies().map(e => ({ n: e.n, k: e.k || 0, d: e.d || 0 })),
-].sort((a, b) => b.k - a.k || a.d - b.d);
+const standings = () => {
+  const scores = match()?.scores ?? {}, me = ctx.user().uid;
+  return [
+    { id: me, n: ctx.user().profile.nick, k: G.k, d: G.d, mine: true },
+    ...enemies().map(e => ({ id: e.id, n: e.n, k: e.k || 0, d: e.d || 0 })),
+  ].map(x => ({ ...x, w: scores[x.id] || 0 })).sort((a, b) => b.w - a.w || b.k - a.k || a.d - b.d);
+};
 
 function renderBoard(title) {
   const table = el('table'), head = el('tr');
-  head.append(...['', '닉네임', '처치', '사망'].map(t => el('th', t)));
+  const rounds = G.mode === 'round';
+  head.append(...['', '닉네임', ...(rounds ? ['승점'] : []), '처치', '사망'].map(t => el('th', t)));
   table.append(head, ...standings().map((s, i) => {
     const tr = el('tr', null, s.mine ? 'me' : '');
-    tr.append(el('td', i + 1), el('td', s.n), el('td', s.k), el('td', s.d));
+    tr.append(el('td', i + 1), el('td', s.n), ...(rounds ? [el('td', s.w)] : []), el('td', s.k), el('td', s.d));
     return tr;
   }));
   $('board').replaceChildren(el('h2', title), table);
 }
 
+function clearField() {
+  G.smokes = [];
+  G.pads = [];
+  SOLIDS = MAP;
+  G.nades = [];
+}
+const nameOf = id => (id === ctx.user().uid ? ctx.user().profile.nick : enemies().find(e => e.id === id)?.n ?? '상대');
+
+// 5점 내기: 심판이 알려 준 단계에 맞춰 화면과 내 상태를 바꿉니다
+function updateDuel() {
+  const x = match();
+  if (!x) { setText('clock', '대기'); setText('score', ''); return; }
+  const me = ctx.user().uid, key = `${x.phase}:${x.round}`;
+  if (key !== G.phaseKey) {
+    G.phaseKey = key;
+    if (x.phase === 'wait') {
+      G.over = false;
+      clearField();
+      if (!G.me.alive) spawn();
+    } else if (x.phase === 'count') {
+      G.over = false;
+      if (x.round === 1) G.k = G.d = G.streak = 0;
+      clearField();
+      spawn();
+      for (const b of G.bots) respawnBot(b);
+      banner(`라운드 ${x.round}`, `먼저 ${WIN_SCORE}점을 따면 승리`);
+    } else if (x.phase === 'live') {
+      if (G.me.alive) { banner('시작'); tone(880, .2, .15, 'triangle'); }
+    } else if (x.phase === 'end') {
+      const won = x.winner === me;
+      if (won && x.roster.includes(me) && G.room) ctx.net.addStats({ xp: 30, coins: 20 });
+      banner(!x.winner ? '무승부' : won ? '라운드 승리' : `${nameOf(x.winner)} 승리`);
+    } else {
+      G.over = true;
+      input.ads = false;
+      const won = x.winner === me;
+      if (x.roster.includes(me)) {
+        const xp = G.room ? (won ? 300 : 80) : won ? 40 : 10, coins = G.room ? (won ? 150 : 50) : won ? 30 : 10;
+        ctx.net.addStats({ matches: 1, wins: won ? 1 : 0, xp, coins });
+        banner(won ? '최종 승리' : `${nameOf(x.winner)} 최종 승리`, `+${xp} 경험치  +${coins} 코인`);
+      }
+    }
+  }
+  const left = Math.max(0, Math.ceil((x.until - (G.room ? ctx.net.now() : Date.now())) / 1000));
+  setText('clock', x.phase === 'wait' ? '대기' : `라운드 ${x.round}`);
+  const score = id => '●'.repeat(Math.min(WIN_SCORE, x.scores[id] || 0)) + '○'.repeat(Math.max(0, WIN_SCORE - (x.scores[id] || 0)));
+  const rival = standings().find(v => !v.mine);
+  setText('score', x.phase === 'wait' ? '상대를 기다리는 중' : `나 ${score(me)}  ${x.phase === 'live' || x.phase === 'count' ? left : ''}  ${rival ? `${score(rival.id)} ${rival.n}` : ''}`);
+}
+
 function updateRound() {
+  if (G.mode === 'round') return updateDuel();
+  setText('score', '');
   if (G.room) G.start = G.room.createdAt; // 모두가 같은 시계를 봅니다
   const elapsed = Math.max(0, (now() - G.start) / 1000);
   const round = Math.floor(elapsed / (ROUND + BREAK)), t = elapsed % (ROUND + BREAK);
@@ -619,10 +879,7 @@ function updateRound() {
     G.over = false;
     G.k = G.d = G.streak = 0;
     for (const b of G.bots) b.k = b.d = 0;
-    G.smokes = [];
-    G.pads = [];
-    SOLIDS = MAP;
-    G.nades = [];
+    clearField();
     spawn();
   }
   if (t >= ROUND && !G.over) {
@@ -638,7 +895,7 @@ function updateRound() {
     }
   }
   const left = Math.max(0, Math.ceil((t < ROUND ? ROUND : ROUND + BREAK) - t));
-  $('clock').textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+  setText('clock', `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`);
 }
 
 // ═════════════ 매 프레임 ═════════════
@@ -670,6 +927,7 @@ export function updateMatch(dt) {
   if (!G) return;
   const m = G.me, t = performance.now();
   if (G.room) syncOthers(dt);
+  G.guard.track(m.pos);
   updateRound();
   G.cooldown -= dt;
   G.kick = Math.max(0, G.kick - dt * 9);
@@ -690,17 +948,20 @@ export function updateMatch(dt) {
   if (G.pads.some(p => p.t <= dt)) { G.pads = G.pads.filter(p => p.t > dt); SOLIDS = [...MAP, ...G.pads]; }
   for (const p of G.pads) p.t -= dt;
 
+  updateLoot();
   if (!m.alive) {
     if ((m.respawn -= dt) <= 0) spawn();
+    G.jump = false;
   } else {
     const max = G.cls.hp;
     if (m.hp < max && t - m.hurtAt > 5000) m.hp = Math.min(max, m.hp + 15 * dt);
 
-    const w = current(), [f, s] = moveInput(), moving = Math.hypot(f, s);
+    const w = current(), [f, s] = frozen() || G.overlay ? [0, 0] : moveInput(), moving = Math.hypot(f, s);
+    if (frozen() || G.overlay) G.jump = false;
     const wantSprint = (keys.has('ShiftLeft') || input.sprint) && f > .5 && !m.crouch && !input.fire && !input.ads && !G.reloading;
     m.sprinting = wantSprint && m.ground;
     const raging = t < G.rageUntil;
-    let speed = 5.6 * G.cls.speed * (raging ? 1.35 : 1) * (w.speed || 1) * (m.sprinting ? 1.45 : 1) * (m.crouch ? .55 : 1) * (input.ads ? .6 : 1);
+    let speed = 5.6 * G.cls.speed * (raging ? 1.35 : 1) * (w.speed || 1) * (m.sprinting ? 1.45 : 1) * (m.crouch ? .55 : 1) * (input.ads ? .6 : 1) * (G.inv.feet === 'boots' ? 1.12 : 1) * (t < G.speedUntil ? 1.25 : 1);
     const sin = Math.sin(m.yaw), cos = Math.cos(m.yaw);
     const tx = (-sin * f + cos * s) * speed, tz = (-cos * f - sin * s) * speed;
     // 가속과 감속을 두어 미끄러지듯 움직이게 합니다
@@ -714,7 +975,7 @@ export function updateMatch(dt) {
     if (m.ground) G.airJump = G.load.cls === 'acrobat';
     if (G.jump && (m.ground || G.airJump)) {
       if (!m.ground) { G.airJump = false; noise(.18, .2, 2600); }
-      m.vy = 7.3; m.crouch = false; m.slide = 0; m.ground = false;
+      m.vy = G.inv.feet === 'springs' ? 9.4 : 7.3; m.crouch = false; m.slide = 0; m.ground = false;
     }
     G.jump = false;
     // 유령: 능력을 쓰는 중이거나, 앉아서 가만히 있으면 투명
@@ -735,12 +996,13 @@ export function updateMatch(dt) {
     }
     G.assistNear = target && ctx.settings.assist;
     const auto = isTouch && ctx.settings.autofire && target && (w.melee ? target.flat < w.range : target.off < .05 && target.flat < (w.range || 60));
-    if ((input.fire || auto) && !G.over && !G.reloading && G.cooldown <= 0 && (w.auto || w.melee || !input.pulled || auto)) {
+    if ((input.fire || auto) && !G.over && !frozen() && !G.reloading && G.cooldown <= 0 && (w.auto || w.melee || !input.pulled || auto)) {
       input.pulled = true;
       attack();
     }
   }
   if (G.bots.length && !G.over) updateBots(dt);
+  G.shown = true;
 }
 
 // ═════════════ 그리기와 HUD ═════════════
@@ -752,13 +1014,16 @@ export function drawMatch() {
   const base = Math.tan(40 * Math.PI / 180) * (R.aspect < 1 ? 1.25 : 1) * (m.sprinting || m.dash > 0 ? 1.07 : 1);
   const tanHalf = base / zoom;
   const bobY = m.alive && m.ground ? Math.sin(G.bob) * .035 * (1 - ads) : 0;
+  // 라운드 중에 쓰러지면 살아 있는 사람의 시점으로 지켜봅니다
+  const watch = !m.alive && m.respawn === Infinity ? enemies().find(p => p.alive !== false && !hidden(p)) : null;
   const eyeH = m.alive ? (m.crouch ? 1.12 : 1.6) : .5;
   G.eyeH = G.eyeH === undefined ? eyeH : G.eyeH + (eyeH - G.eyeH) * .25;
-  const eye = [m.pos[0], m.pos[1] + G.eyeH + bobY, m.pos[2]];
+  const eye = watch ? [watch.pos[0], watch.pos[1] + (watch.crouch ? 1.12 : 1.6), watch.pos[2]] : [m.pos[0], m.pos[1] + G.eyeH + bobY, m.pos[2]];
   G.roll += ((m.slide > 0 ? .07 : m.alive ? -input.mx * .012 : .35) - G.roll) * .15;
-  const vp = R.scene({ eye, yaw: m.yaw, pitch: m.pitch + G.punch, fov: 2 * Math.atan(tanHalf), roll: G.roll });
+  const vp = R.scene({ eye, yaw: watch ? watch.yaw : m.yaw, pitch: watch ? 0 : m.pitch + G.punch, fov: 2 * Math.atan(tanHalf), roll: watch ? 0 : G.roll });
 
-  for (const p of enemies()) if (p.alive !== false && !hidden(p)) R.player(p);
+  for (const p of enemies()) if (p.alive !== false && !hidden(p) && p !== watch) R.player(p);
+  for (const item of G.world.loot) R.loot(item, t / 1000);
   for (const p of G.pads) { // 발판
     const size = p.max.map((v, i) => v - p.min[i]), at = p.min.map((v, i) => v + size[i] / 2);
     R.box(T(...at), size, p.t < 2 && Math.floor(p.t * 8) % 2 ? [1, .9, .6] : [.98, .7, .18], { edge: .07 });
@@ -806,7 +1071,7 @@ export function drawMatch() {
       rz: rl * .5 + sp * .2 + (w.melee ? -.2 + slash * .9 : 0),
     });
   }
-  drawHud(vp, eye, tanHalf, scoped);
+  drawHud(vp, eye, tanHalf, scoped, watch);
 }
 
 function project(vp, p) {
@@ -819,7 +1084,7 @@ function setText(id, value) {
   if (n.textContent !== value) n.textContent = value;
 }
 
-function drawHud(vp, eye, tanHalf, scoped) {
+function drawHud(vp, eye, tanHalf, scoped, watch) {
   const m = G.me, g = G.guns[G.slot], w = current(), t = performance.now();
   show('scope', scoped);
   // 지금 누르면 무엇이 되는지 버튼에 표시
@@ -854,10 +1119,14 @@ function drawHud(vp, eye, tanHalf, scoped) {
     $(id).style.setProperty('--cd', `${100 * cd / G.cls.cd}%`);
     $(id).dataset.left = cd > 0 ? Math.ceil(cd) : '';
   }
+  const held = selected(G.inv);
+  if ((held?.k ?? '') !== G.utilShown) refreshUtil();
   for (const id of ['utilBtn', 'utilSlot']) {
-    $(id).dataset.left = G.util;
-    $(id).classList.toggle('empty', !G.util);
+    $(id).dataset.left = held?.n ?? 0;
+    $(id).classList.toggle('empty', !held);
   }
+  show('cycleBtn', G.inv.bag.length > 1);
+  setText('gear', [G.inv.head && `헬멧 ${G.inv.head}`, G.inv.body && `조끼 ${G.inv.body}`, G.inv.feet && DROPS[G.inv.feet].name, t < G.speedUntil && '가속'].filter(Boolean).join('  '));
   [...$('slots').querySelectorAll('[data-slot]')].forEach((b, i) => b.classList.toggle('on', i === G.slot));
 
   $('hurt').style.opacity = m.alive ? clamp(.75 - hp / G.cls.hp + Math.max(0, .55 - (t - m.hurtAt) / 500), 0, .9) : .7;
@@ -869,14 +1138,16 @@ function drawHud(vp, eye, tanHalf, scoped) {
   $('shieldFx').style.opacity = t < G.shieldUntil ? 1 : 0;
   $('rageFx').style.opacity = t < G.rageUntil ? 1 : 0;
   $('ghostFx').style.opacity = G.stealth ? 1 : 0;
-  setText('center', G.over ? '' : !m.alive ? `${Math.ceil(m.respawn)}초 후 다시 출격` : !w.melee && !g.ammo && !G.reloading ? '장전하세요' : '');
+  setText('center', G.over ? '' : !m.alive ? (m.respawn === Infinity ? (watch ? `${watch.n} 관전 중` : '다음 라운드를 기다리는 중') : `${Math.ceil(m.respawn)}초 후 다시 출격`)
+    : frozen() ? '준비' : !w.melee && !g.ammo && !G.reloading ? '장전하세요' : '');
 
   const showBoard = G.over || keys.has('Tab');
   show('board', showBoard);
   if (showBoard && t - G.lastBoard > 200) { G.lastBoard = t; renderBoard(G.over ? '경기 종료. 곧 다음 경기' : '점수판'); }
 
   // 이름표, 레이더 표시, 피해 숫자
-  const marks = [], scan = scanning(), from = eyeOf(m);
+  const late = G.mode === 'round' && match()?.phase === 'live' && match().until - (G.room ? ctx.net.now() : Date.now()) < 30000;
+  const marks = [], scan = scanning() || late, from = eyeOf(m); // 막판 30초에는 위치가 드러납니다
   for (const p of enemies()) {
     if (p.alive === false) continue;
     if (hidden(p)) continue;
@@ -891,6 +1162,15 @@ function drawHud(vp, eye, tanHalf, scoped) {
     tag.style.top = `${at[1]}%`;
     marks.push(tag);
   }
+  for (const item of G.world.loot) { // 가까운 아이템 이름
+    if (Math.hypot(item.p[0] - eye[0], item.p[2] - eye[2]) > 8 || !canSee(from, [item.p[0], item.p[1] + .6, item.p[2]])) continue;
+    const at = project(vp, [item.p[0], item.p[1] + 1.15, item.p[2]]);
+    if (!at) continue;
+    const tag = el('div', DROPS[item.k].name, 'tag loot');
+    tag.style.left = `${at[0]}%`;
+    tag.style.top = `${at[1]}%`;
+    marks.push(tag);
+  }
   for (const n of G.numbers) {
     const at = project(vp, n.p);
     if (!at) continue;
@@ -901,8 +1181,18 @@ function drawHud(vp, eye, tanHalf, scoped) {
   $('tags').replaceChildren(...marks);
 }
 
+function refreshUtil() {
+  const held = selected(G.inv), k = held?.k ?? '';
+  G.utilShown = k;
+  for (const id of ['utilBtn', 'utilSlot']) {
+    const node = $(id);
+    if (!node) continue;
+    node.querySelector('img')?.remove();
+    if (k) node.append(Object.assign(el('img'), { src: ctx.images[k], alt: DROPS[k].name }));
+  }
+}
 function buildSlots() {
-  const items = [G.load.primary, G.load.secondary, G.load.melee].map((id, i) => {
+  const items = G.guns.map(({ id }, i) => {
     const b = el('button', null, 'slot');
     b.dataset.slot = i;
     const img = el('img');
@@ -913,20 +1203,14 @@ function buildSlots() {
   });
   const util = el('button', null, 'slot small');
   util.id = 'utilSlot';
-  const uimg = el('img');
-  uimg.src = ctx.images[G.load.util];
-  uimg.alt = ITEMS[G.load.util].name;
-  util.append(el('kbd', 'G'), uimg);
+  util.append(el('kbd', 'G'));
   const ab = el('button', null, 'slot small ability');
   ab.id = 'abilitySlot';
   ab.innerHTML = ICONS[G.cls.icon];
   ab.append(el('kbd', 'E'));
   $('slots').replaceChildren(...items, util, ab);
   $('abilityBtn').innerHTML = ICONS[G.cls.icon];
-  const bimg = el('img');
-  bimg.src = ctx.images[G.load.util];
-  bimg.alt = ITEMS[G.load.util].name;
-  $('utilBtn').replaceChildren(bimg);
+  refreshUtil();
 }
 
 // ═════════════ 조작 ═════════════
@@ -939,9 +1223,25 @@ function lockPointer() {
 }
 export function openMenu(open) {
   if (!G) return;
+  if (open) { chat.close(); $('bag').hidden = true; G.overlay = false; drawPlayers(); }
   show('pause', open);
   if (open) { input.fire = input.ads = input.sprint = false; input.mx = input.my = 0; keys.clear(); document.exitPointerLock?.(); }
   else if (!isTouch) lockPointer();
+}
+// 메뉴의 플레이어 목록 (친구 추가)
+function drawPlayers() {
+  const rows = (G.room ? enemies() : []).map(p => {
+    const row = el('div', null, 'row');
+    row.append(el('span', p.n));
+    if (p.fc) {
+      const b = el('button', ctx.isFriend(p.fc) ? '친구' : '친구 추가');
+      b.disabled = ctx.isFriend(p.fc);
+      b.onclick = async () => { b.disabled = true; b.textContent = '보내는 중'; b.textContent = await ctx.addFriend(p.fc); };
+      row.append(b);
+    }
+    return row;
+  });
+  $('pausePlayers').replaceChildren(...rows);
 }
 function look(dx, dy, sens) {
   if (!G?.me.alive) return;
@@ -953,7 +1253,7 @@ function look(dx, dy, sens) {
 }
 function toggleCrouch() {
   const m = G.me;
-  if (!m.alive) return;
+  if (!m.alive || frozen()) return;
   if (m.slide > 0) { m.slide = 0; m.crouch = false; return; } // 슬라이딩 중에 누르면 바로 일어섬
   if (!m.crouch && m.sprinting) { // 달리다가 누르면 슬라이딩. 끝나면 다시 달립니다
     m.vx *= 1.5; m.vz *= 1.5;
@@ -971,10 +1271,19 @@ function bindInput() {
   const canvas = $('view');
   addEventListener('keydown', e => {
     if (!G) return;
+    if (e.target.tagName === 'INPUT') return; // 채팅 입력 중에는 게임 키를 받지 않습니다
+    if (G.overlay) {
+      if (['Escape', 'KeyB', 'KeyI', 'Enter'].includes(e.code)) { e.preventDefault(); chat.close(); closeOverlay(); }
+      return;
+    }
     if (['Tab', 'Space', 'F5'].includes(e.code) || ((e.ctrlKey || e.metaKey) && ['KeyR', 'KeyS', 'KeyD', 'KeyW'].includes(e.code))) e.preventDefault();
     if (e.code === 'Escape') return openMenu($('pause').hidden);
     if (!$('pause').hidden || e.repeat) return;
+    if (e.code === 'Enter') { e.preventDefault(); return openChat(); }
+    if (e.code === 'KeyB' || e.code === 'KeyI') return toggleBag();
     keys.add(e.code);
+    if (e.code === 'KeyX') { cycle(G.inv); refreshUtil(); }
+    if (e.code === 'KeyF' && G.pick) return requestTake(G.pick);
     if (e.code === 'Space') G.jump = true;
     if (e.code === 'KeyR') reload();
     if (e.code.startsWith('Digit')) swap(+e.code.slice(5) - 1);
@@ -989,6 +1298,7 @@ function bindInput() {
   canvas.addEventListener('mousedown', e => {
     if (!G || isTouch || !$('pause').hidden) return;
     unlockAudio();
+    if (G.overlay) { chat.close(); return closeOverlay(); }
     if (document.pointerLockElement !== canvas) return lockPointer();
     if (e.button === 0) { input.fire = true; input.pulled = false; }
     if (e.button === 2) input.ads = true;
@@ -1002,13 +1312,14 @@ function bindInput() {
   addEventListener('mousemove', e => {
     if (document.pointerLockElement === canvas) look(clamp(e.movementX, -250, 250), clamp(e.movementY, -250, 250), .0022);
   });
-  document.addEventListener('pointerlockchange', () => { if (G && !isTouch && !document.pointerLockElement) openMenu(true); });
+  document.addEventListener('pointerlockchange', () => { if (G && !isTouch && !G.overlay && !document.pointerLockElement) openMenu(true); });
 
   // 터치: 왼쪽 = 이동 스틱(위로 끝까지 밀면 달리기), 나머지 = 시점
   const touches = new Map(), knob = $('stick').firstElementChild;
   canvas.addEventListener('pointerdown', e => {
     if (!G || !isTouch) return;
     unlockAudio();
+    if (G.overlay) { chat.close(); return closeOverlay(); }
     const stick = e.clientX < innerWidth * .42 && ![...touches.values()].some(x => x.stick);
     touches.set(e.pointerId, { stick, x: e.clientX, y: e.clientY });
     canvas.setPointerCapture(e.pointerId);
@@ -1084,7 +1395,17 @@ function bindInput() {
     else useAbility();
   });
   press($('menuBtn'), () => openMenu(true));
+  press($('cycleBtn'), () => { cycle(G.inv); refreshUtil(); });
+  press($('pickBtn'), () => { if (G.pick) requestTake(G.pick); });
+  // 창을 여는 버튼은 손을 뗄 때 열어야 같은 터치가 창을 다시 건드리지 않습니다
+  $('bagBtn').onclick = () => toggleBag();
+  $('chatBtn').onclick = () => openChat();
 }
 
-// 내 컴퓨터에서 시험할 때만 쓰는 확인용 창구
-export const debug = { get game() { return G; }, input, swap, useUtil, useAbility, toggleCrouch };
+export const notice = text => { if (G) feed(String(text).slice(0, 60)); };
+// 새로고침·창 닫기 때 방에서 빠집니다
+export const leaveRoomNow = () => G?.room?.leave();
+// 확인용 창구는 내 컴퓨터(localhost)에서 시험할 때만 열립니다
+export const debug = ['localhost', '127.0.0.1'].includes(location.hostname)
+  ? { get game() { return G; }, input, swap, useUtil, useAbility, toggleCrouch, receive, toggleBag, openChat }
+  : null;

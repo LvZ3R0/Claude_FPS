@@ -1,5 +1,5 @@
 // 3D 그리기 (WebGL). 지도·캐릭터·무기를 모두 작은 상자를 쌓아 만듭니다.
-import { MAP, CLASSES, ITEMS } from './data.js?v=3';
+import { MAP, HALF, CLASSES, ITEMS, DROPS } from './data.js?v=4';
 
 // ── 4x4 행렬 (열 우선) ──
 export function mul(...ms) {
@@ -39,6 +39,12 @@ export const MODELS = {
   smoke: [[0, 0, 0, .14, .26, .14, METAL], [0, .02, 0, .15, .07, .15, TEALC], [0, .16, 0, .08, .06, .08, DARK], [.06, .14, 0, .03, .12, .04, DARK]],
   flash: [[0, 0, 0, .13, .25, .13, STEEL], [0, .06, 0, .14, .035, .14, AMBER], [0, -.06, 0, .14, .035, .14, AMBER], [0, .15, 0, .08, .05, .08, DARK]],
   medkit: [[0, 0, 0, .34, .26, .12, WHITE], [0, 0, .065, .18, .06, .01, CORAL], [0, 0, .065, .06, .18, .01, CORAL], [0, .16, 0, .14, .05, .04, DARK]],
+  bandage: [[0, 0, 0, .24, .15, .15, WHITE], [0, 0, 0, .07, .16, .16, CORAL], [.14, -.04, 0, .1, .04, .14, WHITE]],
+  drink: [[0, 0, 0, .14, .28, .14, TEALC], [0, 0, 0, .15, .09, .15, AMBER], [0, .16, 0, .11, .03, .11, STEEL]],
+  helmet: [[0, .05, 0, .3, .16, .32, OLIVE], [0, .15, 0, .22, .05, .24, OLIVE], [0, -.04, .02, .34, .05, .36, DARK]],
+  vest: [[0, 0, 0, .3, .32, .14, DARK], [0, -.02, -.08, .22, .18, .03, OLIVE], [-.11, .21, 0, .08, .1, .13, DARK], [.11, .21, 0, .08, .1, .13, DARK]],
+  boots: [[-.09, 0, .04, .12, .2, .14, CORAL], [-.09, -.08, -.07, .12, .08, .12, CORAL], [.09, 0, .04, .12, .2, .14, CORAL], [.09, -.08, -.07, .12, .08, .12, CORAL], [-.09, -.13, 0, .13, .03, .27, WHITE], [.09, -.13, 0, .13, .03, .27, WHITE]],
+  springs: [[-.09, .06, 0, .12, .14, .22, TEALC], [.09, .06, 0, .12, .14, .22, TEALC], [-.09, -.05, 0, .1, .025, .18, STEEL], [.09, -.05, 0, .1, .025, .18, STEEL], [-.09, -.11, 0, .1, .025, .18, STEEL], [.09, -.11, 0, .1, .025, .18, STEEL], [-.09, -.16, 0, .13, .03, .24, DARK], [.09, -.16, 0, .13, .03, .24, DARK]],
 };
 
 export function createRenderer(canvas) {
@@ -76,7 +82,7 @@ export function createRenderer(canvas) {
         vec3 hi = step(vec3(0.5 - edge), a);
         if (hi.x + hi.y + hi.z > 0.5) c *= 0.74;
       }
-      float f = clamp((dist - 16.0) / 55.0, 0.0, 0.75) * fog;
+      float f = clamp((dist - 24.0) / 80.0, 0.0, 0.72) * fog;
       gl_FragColor = vec4(mix(c, vec3(0.93, 0.62, 0.5), f), alpha);
     }`));
   gl.linkProgram(prog);
@@ -137,10 +143,10 @@ export function createRenderer(canvas) {
     gl.uniformMatrix4fv(U.vp, false, vp);
     gl.uniform1f(U.fog, 1);
     gl.uniform1f(U.grid, 1);
-    box(T(0, -.5, 0), [42, 1, 42], [.62, .53, .47]);
+    box(T(0, -.5, 0), [HALF * 2 + 1, 1, HALF * 2 + 1], [.62, .53, .47]);
     gl.uniform1f(U.grid, 0);
     // 경기장 바닥 표시
-    for (const [x, z, c] of [[-17, -17, TEALC], [17, 17, CORAL], [-17, 17, AMBER], [17, -17, [.4, .5, .9]]])
+    for (const [x, z, c] of [[-30, -30, TEALC], [30, 30, CORAL], [-30, 30, AMBER], [30, -30, [.4, .5, .9]]])
       box(T(x, .01, z), [4, .02, 4], c, { edge: .08 });
     for (const b of MAP) {
       const size = b.max.map((v, i) => v - b.min[i]);
@@ -149,8 +155,8 @@ export function createRenderer(canvas) {
       box(T(c[0], b.max[1] + .04, c[2]), [size[0] + .12, .1, size[2] + .12], b.color.map(v => v * .7));
     }
     // 담장 밖 건물
-    for (let i = 0; i < 28; i++) {
-      const a = i / 28 * Math.PI * 2, far = 34 + (i * 7 % 11), h = 5 + (i * 13 % 9);
+    for (let i = 0; i < 40; i++) {
+      const a = i / 40 * Math.PI * 2, far = 52 + (i * 7 % 11), h = 6 + (i * 13 % 11);
       const x = Math.cos(a) * far, z = Math.sin(a) * far;
       box(T(x, h / 2, z), [4.5, h, 4.5], [.36, .3, .48]);
       if (i % 2) box(T(x * .93, h - 1.5, z * .93), [.8, .8, .8], AMBER, { flat: 1 });
@@ -177,6 +183,7 @@ export function createRenderer(canvas) {
     }
     part(T(0, 1.07 + low, 0), [.66, .7, .4], main, { edge: .06 });
     part(T(0, .78 + low, 0), [.68, .1, .42], DARK);
+    if (p.gear?.[1]) part(T(0, 1.12 + low, -.01), [.72, .5, .47], [.25, .28, .2], { edge: .07 }); // 방탄조끼
     part(T(0, 1.68 + low, 0), [.48, .46, .46], skin);
     for (const x of [-.11, .11]) part(T(x, 1.7 + low, -.235), [.08, .09, .02], DARK);
     // 클래스별 장비
@@ -213,11 +220,24 @@ export function createRenderer(canvas) {
       part(T(.1, 1.9 + low, .34), [.1, .06, .26], CORAL);
       part(T(0, 1.4 + low, 0), [.5, .08, .46], CORAL);
     }
+    if (p.gear?.[0]) { // 헬멧
+      part(T(0, 2 + low, 0), [.6, .18, .6], OLIVE, { edge: .06 });
+      part(T(0, 1.9 + low, 0), [.64, .06, .64], DARK);
+    }
     // 팔과 무기
     const gun = mul(T(.2, 1.17 + low, -.38), RX(p.swing || 0));
     for (const [x, ry] of [[.4, .15], [-.3, -.75]])
       part(mul(T(x, 1.2 + low, -.18), RY(ry)), [.19, .19, .48], shade);
     r.parts(mul(base, gun), p.w, { alpha });
+  };
+
+  // 바닥에 놓인 아이템: 종류별 색 받침 위에서 빙글빙글 돕니다
+  const GLOW = { use: TEALC, head: AMBER, body: AMBER, feet: AMBER, weapon: CORAL };
+  r.loot = (item, time) => {
+    const [x, y, z] = item.p, type = DROPS[item.k]?.type;
+    box(T(x, y + .03, z), [.8, .05, .8], GLOW[type] || WHITE, { flat: 1, edge: .1 });
+    const size = type === 'weapon' ? 1.1 : 1.7;
+    r.parts(mul(T(x, y + .55 + Math.sin(time * 2 + item.id) * .07, z), RY(time * 1.6 + item.id), S(size, size, size)), item.k, { edge: .04 });
   };
 
   // 1인칭 손과 무기

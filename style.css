@@ -56,11 +56,18 @@ canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; t
 .coins [data-icon], .price [data-icon] { width: 18px; height: 18px; display: inline-block; vertical-align: -3px; }
 .menu { position: fixed; z-index: 3; top: calc(60px + var(--st)); right: calc(12px + var(--sr)); bottom: calc(10px + var(--sb)); width: min(460px, 56vw); display: flex; flex-direction: column; }
 #tabs { display: flex; gap: 3px; }
-#tabs button { flex: 1; font: 400 17px var(--display); padding: 9px 2px; background: #242947; color: var(--mute); }
+#tabs button { flex: 1; min-width: 0; font: 400 16px var(--display); padding: 9px 1px; white-space: nowrap; background: #242947; color: var(--mute); }
 #tabs button.on { background: var(--paper); color: var(--ink); }
 .pages { flex: 1; min-height: 0; background: var(--panel); padding: 12px; }
 [data-page] { display: grid; gap: 10px; }
-#join { flex: 0 0 84px; }
+#join { flex: 0 0 68px; } #practice { flex: 0 0 88px; }
+#code { flex: 1; }
+.list { display: grid; gap: 6px; }
+.entry { display: flex; align-items: center; gap: 8px; background: #10132a; border: 1px solid var(--line); padding: 8px 10px; }
+.entry > div { flex: 1; min-width: 0; display: grid; }
+.entry small { color: var(--mute); font-size: 12px; } .entry small.online { color: var(--teal); }
+.entry button { padding: 9px 12px; } .entry button.duel { background: var(--amber); color: #231a00; }
+.mycode b { font: 400 24px var(--display); letter-spacing: 3px; user-select: text; -webkit-user-select: text; }
 #resumeRoom { background: var(--teal); color: #06231f; }
 #loadout { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
 #loadout button { background: #10132a; padding: 4px; font-size: 12px; font-weight: 400; min-width: 0; }
@@ -176,7 +183,17 @@ input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--amber); }
 .ability::before, #abilityBtn::before { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: var(--cd, 0%); background: #000b; }
 .ability::after, #abilityBtn::after { content: attr(data-left); position: absolute; inset: 0; display: grid; place-content: center; font: 400 20px var(--display); }
 .ability.ready, #abilityBtn.ready { color: var(--teal); box-shadow: inset 0 0 0 2px var(--teal); }
-#menuBtn { pointer-events: auto; left: calc(10px + var(--sl)); top: calc(8px + var(--st)); width: 40px; height: 38px; padding: 8px; background: #171a2ecc; touch-action: none; }
+.hudBtn { pointer-events: auto; top: calc(8px + var(--st)); width: 40px; height: 38px; padding: 8px; background: #171a2ecc; touch-action: none; }
+#menuBtn { left: calc(10px + var(--sl)); }
+#bagBtn { left: calc(56px + var(--sl)); }
+#chatBtn { left: calc(102px + var(--sl)); }
+#score { font-size: 13px; white-space: pre; margin-top: 2px; letter-spacing: 1px; }
+#pickBtn { pointer-events: auto; left: 50%; transform: translateX(-50%); bottom: calc(66px + var(--sb)); background: var(--amber); color: #231a00; text-shadow: none; white-space: nowrap; touch-action: none; }
+#chatLog { left: calc(14px + var(--sl)); top: calc(52px + var(--st)); max-width: min(44vw, 320px); display: grid; gap: 2px; justify-items: start; font-size: 13px; }
+#chatLog div { background: #171a2ebb; padding: 3px 8px; overflow-wrap: anywhere; }
+#chatLog b { color: var(--teal); } #chatLog .mine b { color: var(--amber); }
+#gear { color: var(--amber); }
+.tag.loot { color: var(--amber); }
 
 /* 터치 버튼 */
 #touch { position: fixed; inset: 0; z-index: 3; pointer-events: none; }
@@ -196,6 +213,8 @@ input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--amber); }
 #touch #tReload { right: calc(82px + var(--sr)); bottom: calc(182px + var(--sb)); width: 48px; height: 48px; padding: 11px; }
 #touch #abilityBtn { right: calc(166px + var(--sr)); bottom: calc(132px + var(--sb)); }
 #touch #utilBtn { right: calc(150px + var(--sr)); bottom: calc(198px + var(--sb)); padding: 6px; width: 54px; height: 54px; }
+#touch #cycleBtn { right: calc(212px + var(--sr)); bottom: calc(204px + var(--sb)); width: 40px; height: 40px; padding: 9px; }
+body.touch #chatLog { font-size: 12px; }
 #utilBtn img { width: 100%; height: 100%; object-fit: contain; }
 #stick { position: absolute; width: 124px; height: 124px; margin: -62px; border-radius: 50%; border: 2px solid #ffffff55; background: #171a2e44; }
 #stick i { position: absolute; left: 36px; top: 36px; width: 48px; height: 48px; border-radius: 50%; background: #ffffff77; }
@@ -208,10 +227,29 @@ body.touch #ammo { bottom: calc(6px + var(--sb)); }
 body.touch #ammo b { font-size: 30px; }
 body.touch #feed { top: calc(8px + var(--st)); font-size: 11px; }
 @media (orientation: portrait) {
+  body.touch #top { top: calc(52px + var(--st)); }
+  body.touch #chatLog { top: calc(116px + var(--st)); }
   body.touch #vitals { bottom: calc(62px + var(--sb)); }
   body.touch #ammo { bottom: calc(300px + var(--sb)); }
 }
 
+#bag { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 6; width: min(520px, 94vw); max-height: 94vh; overflow: auto; padding: 10px; gap: 6px; }
+#bag h2 { font-size: 20px; }
+#bag .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+#bag .grid.items { grid-template-columns: repeat(4, 1fr); }
+.cell { background: #10132a; border: 1px solid var(--line); padding: 4px; display: grid; justify-items: center; align-content: start; gap: 1px; text-align: center; min-width: 0; font-weight: 400; }
+.cell.on { border-color: var(--amber); background: #2b2541; }
+.cell.empty { opacity: .55; }
+.cell small { color: var(--mute); font-size: 11px; }
+.cell img { width: 100%; height: 34px; object-fit: contain; }
+.cell b { font-size: 13px; } .cell span { font-size: 11px; color: var(--mute); line-height: 1.25; }
+#chatBox { position: fixed; left: 50%; top: calc(8px + var(--st)); transform: translateX(-50%); z-index: 7; width: min(440px, 94vw); padding: 8px; gap: 6px; }
+#chatQuick { display: flex; flex-wrap: wrap; gap: 4px; }
+#chatQuick button { padding: 7px 10px; font-size: 13px; }
+#chatForm > input { flex: 1; } #chatForm > button { flex: 0 0 auto; }
+#toast { position: fixed; left: 50%; top: calc(64px + var(--st)); transform: translateX(-50%); z-index: 8; width: min(360px, 92vw); text-align: center; border-color: var(--amber); }
+#pausePlayers { display: grid; gap: 6px; }
+#pausePlayers .row { align-items: center; }
 #board, #pause { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 6; width: min(420px, 92vw); max-height: 90vh; overflow: auto; }
 #rotate { position: fixed; inset: 0; z-index: 9; background: #171a2ef2; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px; }
 #rotate .phone { width: 52px; height: 92px; border: 4px solid var(--amber); border-radius: 10px; animation: turn 2s ease-in-out infinite; }
