@@ -190,7 +190,7 @@ export function startMatch(room, options = {}) {
     showResult: null, voted: false, votedAt: 0, offer: null, choice: 0, death: null, kicked: false, pings: [], pingAt: 0, zoneTick: 0, zoned: false, todo: {}, flushAt: 0, itemSig: '', gearSig: '',
     me: { pos: [0, 0, 0], vy: 0, vx: 0, vz: 0, ground: true, yaw: 0, pitch: 0, hp: 100, alive: true, respawn: 0, hurtAt: 0, safeUntil: 0, crouch: false, slide: 0, dash: 0 },
     load, cls: CLASSES[load.cls], guns: [], slot: 0, prevSlot: 0, util: 0,
-    cooldown: 0, reloading: 0, kick: 0, punch: 0, bloom: 0, swing: 0, flashShot: 0, ads: 0, sway: [0, 0], bob: 0,
+    cooldown: 0, dt: 0, reloading: 0, kick: 0, punch: 0, bloom: 0, swing: 0, flashShot: 0, ads: 0, sway: [0, 0], bob: 0,
     abilityAt: 0, shieldUntil: 0, scanUntil: 0, rageUntil: 0, stealthUntil: 0, loudAt: 0, stealth: false, jump: false, airJump: true, pads: [], blind: 0, roll: 0,
     others: new Map(), bots: [], tracers: [], nades: [], smokes: [], booms: [], numbers: [], hitTime: 0, hurtDir: null,
     sendTimer: null, lastBoard: 0,
@@ -323,7 +323,7 @@ function record(stat, n) {
   let opened = [];
   ctx.net.update(p => { opened = unlock(p, stat, n * rate()); });
   for (const id of opened) {
-    banner(`${ITEMS[id].name} 해금`, '상점에서 장착할 수 있습니다');
+    banner(`${ITEMS[id].name} 해금`, '상점에서 장착할 수 있습니다', 2600);
     feed(`${ITEMS[id].name} 해금! 상점에서 장착하세요`);
     tone(520, .12, .14, 'triangle'); tone(780, .12, .14, 'triangle', .1); tone(1180, .25, .14, 'triangle', .2);
   }
@@ -470,14 +470,25 @@ function feed(text) {
   $('feed').append(line);
   setTimeout(() => line.remove(), 4500);
 }
-let bannerTimer;
-function banner(title, sub = '') {
+let bannerTimer, bannerHeld = 0, bannerNext = null;
+// hold(ms) = 해금처럼 놓치면 안 되는 알림. 그동안 온 알림은 끝난 뒤에 보여 줍니다
+function banner(title, sub = '', hold = 0) {
+  if (!hold && performance.now() < bannerHeld) { bannerNext = [title, sub]; return; }
+  if (hold) {
+    bannerHeld = performance.now() + hold;
+    setTimeout(() => {
+      if (performance.now() < bannerHeld) return;
+      const next = bannerNext;
+      bannerNext = null;
+      if (next && G) banner(...next);
+    }, hold + 20);
+  }
   $('banner').replaceChildren(el('b', title), el('span', sub));
   $('banner').classList.remove('pop');
   void $('banner').offsetWidth;
   $('banner').classList.add('pop');
   clearTimeout(bannerTimer);
-  bannerTimer = setTimeout(() => { $('banner').textContent = ''; }, 1800);
+  bannerTimer = setTimeout(() => { $('banner').textContent = ''; }, hold || 1800);
 }
 
 const story = (...parts) => parts.filter(Boolean).join('  ▸ ');
@@ -662,7 +673,7 @@ function attack() {
   if (w.melee) return melee(w, g.id);
   if (g.ammo <= 0) return reload();
   g.ammo--;
-  G.cooldown = w.gap;
+  G.cooldown = w.gap + Math.max(G.cooldown, -G.dt); // 화면이 느려도 연사 속도가 같게
   G.kick = 1;
   G.flashShot = .05;
   gunSound(g.id);
@@ -1175,6 +1186,7 @@ export function updateMatch(dt) {
     if ((G.zoneTick += dt) >= .5) { G.zoneTick = 0; hurtMe(ZONE.dps / 2, null, '', false, null, '구역', true); }
   } else G.zoneTick = 0;
   G.cooldown -= dt;
+  G.dt = dt;
   G.kick = Math.max(0, G.kick - dt * 9);
   G.punch *= Math.exp(-dt * 8);
   G.bloom *= Math.exp(-dt * 6);
