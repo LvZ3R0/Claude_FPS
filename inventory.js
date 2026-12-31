@@ -1,5 +1,5 @@
 // 그 판에서만 쓰는 아이템 칸과 장비
-import { ITEMS, DROPS } from './data.js?v=5';
+import { ITEMS, DROPS } from './data.js?v=6';
 
 export const BAG_SIZE = 3; // 소모품 칸. 자리는 고정이라 누르던 곳이 바뀌지 않습니다
 export const newGear = util => ({

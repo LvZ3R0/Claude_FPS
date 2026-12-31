@@ -1,12 +1,12 @@
 // 시작점: 로그인, 로비, 상점, 클래스, 설정, 그리고 화면 보호(확대·새로고침 방지)
-import { ITEMS, CLASSES, SLOTS, levelOf, xpFor } from './data.js?v=5';
-import { createRenderer } from './render.js?v=5';
-import { createBackend } from './net.js?v=5';
-import { createSocial, newIdentity, isCode } from './social.js?v=5';
-import { ICONS } from './icons.js?v=5';
-import { initMatch, startMatch, leaveMatch, leaveRoomNow, notice, updateMatch, drawMatch, openMenu, running, unlockAudio, isTouch, debug } from './match.js?v=5';
-import { MISSIONS, today, daily, dailyKeys } from './missions.js?v=5';
-import { applyLayout, openEditor } from './layout.js?v=5';
+import { ITEMS, CLASSES, SLOTS, levelOf, xpFor } from './data.js?v=6';
+import { createRenderer } from './render.js?v=6';
+import { createBackend } from './net.js?v=6';
+import { createSocial, newIdentity, isCode } from './social.js?v=6';
+import { ICONS } from './icons.js?v=6';
+import { initMatch, startMatch, leaveMatch, leaveRoomNow, notice, updateMatch, drawMatch, openMenu, running, unlockAudio, isTouch, debug } from './match.js?v=6';
+import { MISSIONS, today, daily, dailyKeys } from './missions.js?v=6';
+import { applyLayout, openEditor } from './layout.js?v=6';
 
 const $ = id => document.getElementById(id);
 const el = (tag, text, cls) => {
@@ -242,7 +242,7 @@ function renderShop() {
       const bar = el('div', null, 'bar'), fill = el('i');
       fill.style.width = `${100 * have / need}%`;
       bar.append(fill);
-      card.append(el('p', stat === 'kills' ? `${need}번 처치하면 해금 (봇 연습은 0.5)` : `조각 ${need}개를 모으면 해금 (봇 연습은 0.5)`, 'lock'), bar);
+      card.append(el('p', stat === 'dmg' ? `누적 피해 ${need}을 주면 해금 (봇 연습은 0.5)` : `맵 가운데 조각 ${need}개를 모으면 해금 (봇 연습은 0.5)`, 'lock'), bar);
     } else if (lv < w.level) { button.textContent = `Lv.${w.level}에 구매 가능`; button.disabled = true; }
     else {
       button.className = 'price';

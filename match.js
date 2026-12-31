@@ -1,14 +1,14 @@
 // 경기 진행: 이동, 사격, 근접, 아이템, 어빌리티, 봇, 화면 표시, 조작
-import { PRACTICE, streakBonus, ROUND, ITEMS, CLASSES, DROPS, MAP, HALF, SPAWNS, TEAM_SPAWNS, ZONE, SHIELD_MS, REFLECT } from './data.js?v=5';
-import { createReferee, sideOf, WIN_SCORE, ROUND_LIMIT } from './world.js?v=5';
-import { newGear, cycle, canTake, equip, spend, spoils, absorb, BAG_SIZE } from './inventory.js?v=5';
-import { makeOffer, renderPicks, renderResult } from './results.js?v=5';
-import { advance, unlock } from './missions.js?v=5';
-import { applyLayout, closeEditor } from './layout.js?v=5';
-import { createGuard } from './guard.js?v=5';
-import { createChat, cleanText } from './chat.js?v=5';
-import { mul, T, RX, RY } from './render.js?v=5';
-import { ICONS } from './icons.js?v=5';
+import { SHARD, PRACTICE, streakBonus, ROUND, ITEMS, CLASSES, DROPS, MAP, HALF, SPAWNS, TEAM_SPAWNS, ZONE, SHIELD_MS, REFLECT } from './data.js?v=6';
+import { createReferee, sideOf, WIN_SCORE, ROUND_LIMIT } from './world.js?v=6';
+import { newGear, cycle, canTake, equip, spend, spoils, absorb, BAG_SIZE } from './inventory.js?v=6';
+import { makeOffer, renderPicks, renderResult } from './results.js?v=6';
+import { advance, unlock } from './missions.js?v=6';
+import { applyLayout, closeEditor } from './layout.js?v=6';
+import { createGuard } from './guard.js?v=6';
+import { createChat, cleanText } from './chat.js?v=6';
+import { mul, T, RX, RY } from './render.js?v=6';
+import { ICONS } from './icons.js?v=6';
 
 const $ = id => document.getElementById(id);
 const el = (tag, text, cls) => {
@@ -72,6 +72,18 @@ function wallDistance(o, d) {
   let t = d[1] < 0 ? -o[1] / d[1] : 100;
   for (const b of SOLIDS) t = Math.min(t, rayBox(o, d, b.min, b.max));
   return Math.min(t, 100);
+}
+// 레일건은 얇은 벽(두께 1 이하) 하나를 뚫고 그 뒤의 첫 벽에서 멈춥니다
+const thin = b => Math.min(b.max[0] - b.min[0], b.max[2] - b.min[2]) <= 1;
+function pierceDistance(o, d) {
+  const floor = d[1] < 0 ? -o[1] / d[1] : 100;
+  const hits = SOLIDS.map(b => ({ b, t: rayBox(o, d, b.min, b.max) })).filter(h => h.t < floor).sort((a, b) => a.t - b.t);
+  if (hits[0] && thin(hits[0].b)) hits.shift();
+  return Math.min(hits[0]?.t ?? floor, 100);
+}
+function canPierce(a, b) {
+  const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], len = Math.hypot(...d) || 1;
+  return pierceDistance(a, d.map(v => v / len)) >= len - .05;
 }
 function hitTest(o, d, target, limit) {
   const p = target.pos, neck = target.crouch ? 1.02 : 1.42;
@@ -185,7 +197,7 @@ export function startMatch(room, options = {}) {
   const load = ctx.user().profile.load;
   const mode = room ? room.info.mode : MODE_NAMES[options.mode] ? options.mode : 'dm';
   G = {
-    room, mode, ref: null, world: { loot: [], match: null }, inv: newGear(load.util), guard: createGuard(canSee),
+    room, mode, ref: null, world: { loot: [], match: null }, inv: newGear(load.util), guard: createGuard(canSee, canPierce), matchShards: 0, shardId: 0, spin: 0, charge: 0, opened: [],
     aimed: new Map(), credited: new Map(), pending: new Map(), rejected: new Map(), phaseKey: '', speedUntil: 0, overlay: false, pick: null, worldAt: 0, shown: false, joined: 0, liveFrom: 0, game: null, over: false, k: 0, d: 0, dmg: 0, streak: 0,
     showResult: null, voted: false, votedAt: 0, offer: null, choice: 0, death: null, kicked: false, pings: [], pingAt: 0, zoneTick: 0, zoned: false, todo: {}, flushAt: 0, itemSig: '', gearSig: '',
     me: { pos: [0, 0, 0], vy: 0, vx: 0, vz: 0, ground: true, yaw: 0, pitch: 0, hp: 100, alive: true, respawn: 0, hurtAt: 0, safeUntil: 0, crouch: false, slide: 0, dash: 0 },
@@ -318,12 +330,14 @@ const SLOT_ORDER = ['primary', 'secondary', 'melee'];
 // 봇 연습은 온라인의 절반으로 셉니다
 const rate = () => (G.room ? 1 : PRACTICE);
 // 조건형 무기: 기록이 계정에 쌓이고, 채우면 해금됩니다
-const wantShard = () => !ctx.user().profile.owned.includes('railgun');
+const wantShard = () => G.matchShards < SHARD.perMatch && !ctx.user().profile.owned.includes('railgun');
 function record(stat, n) {
   let opened = [];
-  ctx.net.update(p => { opened = unlock(p, stat, n * rate()); });
+  ctx.net.update(p => { opened = unlock(p, stat, n); });
   for (const id of opened) {
-    banner(`${ITEMS[id].name} 해금`, '상점에서 장착할 수 있습니다', 2600);
+    const need = ITEMS[id].special.need;
+    G.opened.push(id);
+    banner(`${ITEMS[id].name} 해금`, `${stat === 'shards' ? `조각 ${need}개를 모았습니다` : `누적 피해 ${need}을 채웠습니다`}  상점에서 장착하세요`, 2600);
     feed(`${ITEMS[id].name} 해금! 상점에서 장착하세요`);
     tone(520, .12, .14, 'triangle'); tone(780, .12, .14, 'triangle', .1); tone(1180, .25, .14, 'triangle', .2);
   }
@@ -335,7 +349,8 @@ function receive(k, reward = false) {
     tone(880, .1, .1, 'sine'); tone(1320, .16, .1, 'sine', .08);
     feed(`조각 획득  ${Math.min(ctx.user().profile.unlock.shards + rate(), ITEMS.railgun.special.need)}/${ITEMS.railgun.special.need}`);
     tally('loot', 1);
-    return record('shards', 1);
+    G.matchShards++;
+    return record('shards', rate());
   }
   if (d.type === 'weapon') {
     const slot = ITEMS[k].slot, i = ['primary', 'secondary', 'melee'].indexOf(slot), old = G.inv.weapons[slot];
@@ -350,7 +365,16 @@ function receive(k, reward = false) {
   if (!reward) tally('loot', 1);
 }
 // 가까이 있는 아이템 줍기
+function announceShard() {
+  const shard = G.world.loot.find(i => i.k === 'shard');
+  if (!shard || shard.id === G.shardId || G.over) return;
+  G.shardId = shard.id;
+  feed('가운데에 조각이 나타났습니다');
+  tone(660, .12, .09, 'sine'); tone(880, .12, .09, 'sine', .12); tone(1320, .2, .09, 'sine', .24);
+  for (const b of G.bots) { b.goal = [shard.p[0], shard.p[2] - 2]; b.think = 5; } // 봇도 가운데로 모입니다
+}
 function updateLoot() {
+  announceShard();
   let ask = null;
   const m = G.me;
   if (m.alive && !G.over && !frozen()) for (const item of G.world.loot) {
@@ -402,6 +426,7 @@ function flushTally() {
   G.todo = {};
   ctx.net.update(p => { finished = advance(p, deltas); });
   for (const m of finished) feed(`일일 미션 완료: ${m.name}  +${m.coins} 코인`);
+  if (deltas.dmg) record('dmg', deltas.dmg);
 }
 
 // ═════════════ 핑 ═════════════
@@ -452,7 +477,7 @@ function spawn() {
   G.inv = newGear(G.load.util);
   G.speedUntil = 0;
   G.death = null;
-  G.reloading = G.blind = G.punch = G.bloom = 0;
+  G.reloading = G.blind = G.punch = G.bloom = G.charge = G.spin = 0;
   G.shieldUntil = G.rageUntil = G.stealthUntil = 0;
   G.stealth = G.jump = false;
   input.ads = false;
@@ -514,6 +539,7 @@ function hurtMe(dmg, fromId, fromName, head, fromPos, how, raw = false) {
     : { title: raw ? '구역 밖에서 쓰러짐' : '내 수류탄에 쓰러짐', info: '' };
   m.hp = 0;
   m.alive = false;
+  G.charge = G.spin = 0;
   m.respawn = rounds() && match()?.phase !== 'wait' ? Infinity : 3;
   sendDrop(spoils(G.inv)); // 주운 것은 그 자리에 떨어집니다
   G.inv = newGear(G.load.util);
@@ -530,7 +556,6 @@ function gotKill(name, head, how) {
   G.k++;
   G.streak++;
   tally('kills', 1);
-  record('kills', 1);
   if (head) tally('heads', 1);
   if (G.load.cls === 'berserker' && G.me.alive) G.me.hp = Math.min(G.cls.hp, G.me.hp + 50);
   const bonus = streakBonus(G.streak), xp = Math.round(100 * bonus * rate()), coins = Math.round(50 * bonus * rate());
@@ -685,7 +710,7 @@ function attack() {
   for (let i = 0; i < (w.pellets || 1); i++) {
     const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * spread;
     const d = dirOf(aimYaw + Math.cos(a) * r, aimPitch + Math.sin(a) * r);
-    let best = null, dist = Math.min(wallDistance(eye, d), w.range || 80);
+    let best = null, dist = Math.min(w.pierce ? pierceDistance(eye, d) : wallDistance(eye, d), w.range || 80);
     for (const t of foes()) {
       if (t.alive === false) continue;
       const h = hitTest(eye, d, t, dist);
@@ -705,7 +730,7 @@ function attack() {
   G.punch += w.recoil * steady;
   m.pitch = clamp(m.pitch + w.recoil * .22 * steady, -1.5, 1.5);
   m.yaw += (Math.random() - .5) * w.recoil * .5;
-  G.bloom = Math.min(w.spread * 2.5, G.bloom + w.spread * .4);
+  G.bloom = Math.min(w.spread * 2.5, G.bloom + w.spread * .4 * (w.bloom ?? 1));
 
   const out = {};
   for (const [id, h] of hits) { out[id] = { dmg: h.dmg, head: h.head }; dealDamage(h.target, h.dmg, h.head, true); }
@@ -742,6 +767,7 @@ function reload() {
   const g = G.guns[G.slot], w = current();
   if (w.melee || G.reloading || !G.me.alive || g.ammo >= w.mag) return;
   G.reloading = w.reload;
+  G.charge = 0;
   input.ads = false;
   tone(320, .06, .08);
   tone(440, .06, .08, 'square', w.reload * .75);
@@ -750,7 +776,7 @@ function swap(slot) {
   if (!G.me.alive || slot === G.slot || !G.guns[slot]) return;
   G.prevSlot = G.slot;
   G.slot = slot;
-  G.reloading = 0;
+  G.reloading = G.charge = G.spin = 0;
   G.cooldown = .3;
   G.kick = 0;
   G.draw = 1;
@@ -1045,10 +1071,10 @@ function finishGame(x) {
     tally('matches', 1);
     if (won) tally('wins', 1);
   }
-  flushTally();
   $('banner').textContent = '';
+  flushTally();
   openOverlay();
-  G.showResult = renderResult($('result'), { title, rows, rounds: rounds(), reward: xp ? `+${xp} 경험치   +${coins} 코인${G.room ? '' : '  (연습은 절반)'}` : '이번 경기는 보상이 없습니다' }, { onRematch: vote, onLeave: () => leaveMatch() });
+  G.showResult = renderResult($('result'), { title, rows, rounds: rounds(), reward: (xp ? `+${xp} 경험치   +${coins} 코인${G.room ? '' : '  (연습은 절반)'}` : '이번 경기는 보상이 없습니다') + G.opened.map(id => `   ${ITEMS[id].name} 해금!`).join('') }, { onRematch: vote, onLeave: () => leaveMatch() });
   show('pause', false);
   show('result', true);
 }
@@ -1099,7 +1125,8 @@ function updateState() {
   if (x.game !== G.game) {
     const again = G.game !== null;
     G.game = x.game;
-    G.k = G.d = G.streak = G.dmg = 0;
+    G.k = G.d = G.streak = G.dmg = G.matchShards = 0;
+    G.opened = [];
     for (const b of G.bots) b.k = b.d = b.dmg = 0;
     G.voted = false;
     G.liveFrom = now();
@@ -1241,6 +1268,7 @@ export function updateMatch(dt) {
     if (m.ground && moving > .1 && m.slide <= 0) G.bob += dt * speed * 1.7;
 
     const g = G.guns[G.slot];
+    if (!w.charge) G.charge = 0;
     if (G.reloading && (G.reloading -= dt) <= 0) { G.reloading = 0; g.ammo = w.mag; }
     G.ads += ((input.ads && !w.melee && !G.reloading ? 1 : 0) - G.ads) * Math.min(1, dt * 14);
 
@@ -1253,9 +1281,22 @@ export function updateMatch(dt) {
     }
     G.assistNear = target && ctx.settings.assist;
     const auto = isTouch && ctx.settings.autofire && target && (w.melee ? target.flat < w.range : target.off < .05 && target.flat < (w.range || 60));
-    if ((input.fire || auto) && !G.over && !frozen() && !G.reloading && G.cooldown <= 0 && (w.auto || w.melee || !input.pulled || auto)) {
+    const trigger = (input.fire || auto) && !G.over && !frozen() && !G.reloading;
+    if (w.spinUp && trigger && !G.spin) { tone(90, .5, .07, 'sawtooth'); noise(.45, .07, 500); }
+    G.spin = w.spinUp ? clamp(G.spin + (trigger ? dt / w.spinUp : -dt), 0, 1) : 0;
+    if (trigger && G.cooldown <= 0 && (!w.spinUp || G.spin >= 1) && (w.auto || w.melee || !input.pulled || auto)) {
       input.pulled = true;
-      attack();
+      if (!w.charge || !g.ammo) attack();
+      else if (!G.charge) { // 누르면 모으기 시작하고, 다 모이면 저절로 나갑니다
+        G.charge = 1e-6;
+        G.stealthUntil = 0;
+        G.loudAt = t;
+        tone(500, .12, .06, 'sine'); tone(800, .12, .07, 'sine', .13); tone(1200, .14, .08, 'sine', .26);
+      }
+    }
+    if (G.charge && (G.charge += dt) >= w.charge) {
+      G.charge = 0;
+      if (!G.over && !frozen()) attack();
     }
   }
   if (G.bots.length && !G.over) updateBots(dt);
@@ -1333,7 +1374,7 @@ export function drawMatch() {
       z: -.54 - (R.aspect < 1 ? .22 : 0) + G.kick * .07 - (w.melee ? slash * .14 : 0),
       rx: G.kick * .09 - rl * .7 - G.draw * .6 + (g.id === 'hammer' ? .9 - slash * 1.6 : w.melee ? .35 - slash * .7 : 0),
       ry: (w.melee ? .25 + slash * .9 : .05 * (1 - ads)) + sp * .75 + G.sway[0] * .5,
-      rz: rl * .5 + sp * .2 + (w.melee ? -.2 + slash * .9 : 0),
+      rz: rl * .5 + sp * .2 + (w.melee ? -.2 + slash * .9 : 0) + Math.sin(performance.now() / 17) * .025 * G.spin,
     });
   }
   drawHud(vp, eye, tanHalf, scoped, watch);
@@ -1372,13 +1413,17 @@ function drawHud(vp, eye, tanHalf, scoped, watch) {
   setText('hpText', String(hp));
   setText('clsName', `${G.cls.name}  ${G.k}처치 ${G.d}사망`);
   const account = ctx.user().profile, locked = ['railgun', 'minigun'].filter(id => !account.owned.includes(id));
-  setText('quest', locked.map(id => { const c = ITEMS[id].special; return `${c.label} ${account.unlock[c.stat]}/${c.need}`; }).join('   '));
+  setText('quest', locked.map(id => {
+    const c = ITEMS[id].special;
+    const have = Math.min(c.need, Math.floor((account.unlock[c.stat] + (c.stat === 'dmg' ? G.todo.dmg || 0 : 0)) * 2) / 2);
+    return `${c.label} ${have}/${c.need}${c.stat === 'shards' ? ` (이번 판 ${G.matchShards}/${SHARD.perMatch})` : ''}`;
+  }).join('   '));
   $('hpBar').style.width = `${100 * hp / G.cls.hp}%`;
   $('hpBar').classList.toggle('low', hp < G.cls.hp * .35);
   setText('ammoText', w.melee ? '∞' : G.reloading ? '장전 중' : String(g.ammo));
   setText('magText', w.melee || G.reloading ? '' : `/ ${w.mag}`);
   setText('gunName', w.name);
-  $('reloadRing').style.width = G.reloading ? `${100 * (1 - G.reloading / w.reload)}%` : '0';
+  $('reloadRing').style.width = `${100 * (G.reloading ? 1 - G.reloading / w.reload : G.charge ? Math.min(1, G.charge / w.charge) : G.spin < 1 ? G.spin : 0)}%`;
 
   const cd = Math.max(0, (G.abilityAt - t) / 1000);
   for (const id of ['abilityBtn', 'abilitySlot']) {

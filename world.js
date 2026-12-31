@@ -1,9 +1,9 @@
 // 심판: 아이템이 놓이고 주워지는 것, 경기의 시작·라운드·끝, 팀, 리매치를 판정합니다.
 // 온라인에서는 방장의 기기에서만 돌아가고, 결과를 모두에게 알려 줍니다.
-import { DROPS, LOOT_TABLE, LOOT_SPOTS, SHARD_SPOTS, ROUND } from './data.js?v=5';
+import { DROPS, LOOT_TABLE, LOOT_SPOTS, SHARD, ROUND } from './data.js?v=6';
 
 export const WIN_SCORE = 5, ROUND_LIMIT = 90;
-const COUNT_MS = 3000, END_MS = 6000, OVER_MS = 10000, RESPAWN_MS = 25000, DROP_MS = 30000, SHARD_MS = 20000, SHARDS = 3;
+const COUNT_MS = 3000, END_MS = 6000, OVER_MS = 10000, RESPAWN_MS = 25000, DROP_MS = 30000;
 const total = LOOT_TABLE.reduce((a, [, w]) => a + w, 0);
 function roll() {
   let r = Math.random() * total;
@@ -24,22 +24,21 @@ export function createReferee(mode, saved, solo = false) {
   const ledger = new Map(); // 플레이어가 주운 것만 다시 떨어뜨릴 수 있습니다
 
   const add = (k, p, spot = -1, until = 0) => { loot.push({ id: nextId++, k, p, spot, until }); changed = true; };
-  let shardDue = []; // 조각이 다시 나올 시각
-  function addShard() {
-    const free = SHARD_SPOTS.filter(s => !loot.some(x => x.k === 'shard' && x.p[0] === s[0] && x.p[2] === s[2]));
-    add('shard', [...free[Math.random() * free.length | 0]]);
-  }
+  let shardAt = 0; // 다음 조각이 나올 시각 (0 = 이미 맵에 있음)
   function resetLoot() {
-    loot = [];
-    shardDue = [];
+    loot = loot.filter(x => x.k === 'shard'); // 조각은 라운드가 바뀌어도 남습니다
     ledger.clear();
     LOOT_SPOTS.forEach((p, i) => { spotAt[i] = 0; add(roll(), [...p], i); });
-    for (let i = 0; i < SHARDS; i++) addShard();
   }
-  if (!saved) resetLoot();
+  function resetShard() {
+    loot = loot.filter(x => x.k !== 'shard');
+    shardAt = Date.now() + SHARD.first;
+    changed = true;
+  }
+  if (!saved) { resetShard(); resetLoot(); }
   else {
     LOOT_SPOTS.forEach((_, i) => { if (!loot.some(x => x.spot === i)) spotAt[i] = Date.now() + RESPAWN_MS; });
-    for (let i = loot.filter(x => x.k === 'shard').length; i < SHARDS; i++) shardDue.push(Date.now() + SHARD_MS);
+    if (!loot.some(x => x.k === 'shard')) shardAt = Date.now() + SHARD.every;
   }
 
   function phase(name, ms, now) { match.phase = name; match.until = now + ms; changed = true; }
@@ -77,6 +76,7 @@ export function createReferee(mode, saved, solo = false) {
   function startGame(now, list) {
     match = { ...emptyMatch(match.game + 1), teams: match.teams, out: match.out };
     balance(list);
+    resetShard();
     if (rounds) return startRound(now);
     resetLoot();
     phase('live', ROUND * 1000, now);
@@ -145,8 +145,11 @@ export function createReferee(mode, saved, solo = false) {
       LOOT_SPOTS.forEach((p, i) => {
         if (spotAt[i] && t >= spotAt[i]) { spotAt[i] = 0; add(roll(), [...p], i); }
       });
-      for (const due of shardDue) if (t >= due) addShard();
-      shardDue = shardDue.filter(due => t < due);
+      // 온라인에서는 둘 이상일 때만 나옵니다 (혼자 방을 열고 모으지 못하게)
+      if (shardAt && t >= shardAt && match.phase === 'live' && (solo || players.length >= 2)) {
+        shardAt = 0;
+        add('shard', [...SHARD.at]);
+      }
       const was = changed;
       changed = false;
       return was;
@@ -163,12 +166,15 @@ export function createReferee(mode, saved, solo = false) {
       if (Math.hypot(item.p[0] - player.pos[0], item.p[2] - player.pos[2]) > 4 || Math.abs(item.p[1] - player.pos[1]) > 3) return null;
       loot.splice(i, 1);
       if (item.spot >= 0) spotAt[item.spot] = Date.now() + RESPAWN_MS;
-      if (item.k === 'shard') shardDue.push(Date.now() + SHARD_MS);
+      changed = true;
+      if (item.k === 'shard') { // 조각은 떨어뜨릴 수 없습니다
+        shardAt = Date.now() + SHARD.every;
+        return item.k;
+      }
       const bag = ledger.get(player.id) ?? [];
       // 소모품·장비 하나는 여러 번 나눠 떨어뜨릴 수 없습니다
       bag.push(item.k);
       ledger.set(player.id, bag);
-      changed = true;
       return item.k;
     },
     drop(uid, kinds, pos) {

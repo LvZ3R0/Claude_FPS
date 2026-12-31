@@ -1,12 +1,12 @@
 // 상대가 "너를 맞혔다"고 보낸 내용을 내 기기에서 한 번 더 확인합니다.
 // 무기 위력·연사 속도·거리·벽을 벗어난 공격은 무시합니다.
-import { ITEMS } from './data.js?v=5';
+import { ITEMS } from './data.js?v=6';
 
 const finite3 = v => Array.isArray(v) && v.length === 3 && v.every(Number.isFinite);
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 const maxDamage = w => (w.melee ? w.dmg * 2 * 1.5 : w.dmg * (w.pellets || 1) * (w.scope ? 2 : 1.6)) + 1;
 
-export function createGuard(canSee) {
+export function createGuard(canSee, canPierce = canSee) {
   const tokens = new Map(), threw = new Map(), trail = [];
   // 정해진 간격보다 자주 오면 거절. 통신이 몰려 올 수 있어 여유를 둡니다
   function paced(key, gap, burst) {
@@ -35,7 +35,8 @@ export function createGuard(canSee) {
       if (!Number.isFinite(hit.dmg) || hit.dmg < 0 || hit.dmg > maxDamage(w)) return false;
       const reach = w.melee ? w.range + 3.5 : w.range ? w.range + 6 : 110;
       if (dist(sender.pos, me.pos) > reach) return false;
-      return [...trail.map(x => x.p), me.pos].some(p => [.5, 1.1, 1.6].some(h => canSee(e.o, [p[0], p[1] + h, p[2]])));
+      const see = w.pierce ? canPierce : canSee;
+      return [...trail.map(x => x.p), me.pos].some(p => [.5, 1.1, 1.6].some(h => see(e.o, [p[0], p[1] + h, p[2]])));
     },
     noteThrow(from) {
       if (!paced(`${from}:throw`, .5, 2)) return false;

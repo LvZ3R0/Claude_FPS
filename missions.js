@@ -1,12 +1,12 @@
 // 일일 미션과 조건형 무기 해금. 봇 연습에서 한 것은 절반으로 셉니다
-import { ITEMS } from './data.js?v=5';
+import { ITEMS } from './data.js?v=6';
 
 // 누적 기록을 더하고, 이번에 해금된 무기를 돌려줍니다
 export function unlock(profile, stat, n) {
   const before = profile.unlock[stat], after = profile.unlock[stat] = before + n;
   return Object.keys(ITEMS).filter(id => {
     const c = ITEMS[id].special;
-    if (c?.stat !== stat || before >= c.need || after < c.need) return false;
+    if (c?.stat !== stat || before >= c.need || after < c.need || profile.owned.includes(id)) return false;
     profile.owned.push(id);
     return true;
   });

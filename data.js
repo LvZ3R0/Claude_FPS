@@ -24,8 +24,8 @@ export const ITEMS = {
   hammer:   { slot: 'melee', name: '전투 망치', price: 1200, level: 5, dmg: 110, gap: 1.0, range: 2.7, melee: true, desc: '느리지만 대부분 한 방' },
 
   // 살 수 없고 조건을 채우면 계속 쓸 수 있게 해금되는 무기 (봇 연습은 절반으로 셉니다)
-  minigun:  { slot: 'primary', special: { stat: 'kills', need: 30, label: '처치' }, name: '미니건', price: 0, level: 1, dmg: 11, gap: .05, mag: 150, reload: 4.2, spread: .03, recoil: .006, zoom: 1.2, auto: true, speed: .8, desc: '탄을 쏟아붓지만 무겁습니다' },
-  railgun:  { slot: 'primary', special: { stat: 'shards', need: 15, label: '조각' }, name: '레일건', price: 0, level: 1, dmg: 70, gap: 1.3, mag: 4, reload: 2.6, spread: .018, recoil: .055, zoom: 2, desc: '곧게 뻗는 강한 광선' },
+  minigun:  { slot: 'primary', special: { stat: 'dmg', need: 8000, label: '피해' }, name: '미니건', price: 0, level: 1, dmg: 10, gap: .05, mag: 150, reload: 4.2, spread: .032, bloom: 0, recoil: .005, spinUp: .5, zoom: 1.2, auto: true, speed: .8, desc: '0.5초 돌린 뒤 발사. 계속 쏴도 더 퍼지지 않습니다' },
+  railgun:  { slot: 'primary', special: { stat: 'shards', need: 8, label: '조각' }, name: '레일건', price: 0, level: 1, dmg: 85, gap: 1.3, mag: 4, reload: 2.6, spread: .018, recoil: .055, charge: .4, pierce: true, zoom: 2, desc: '0.4초 모아 쏩니다. 얇은 벽 하나를 뚫습니다' },
 
   frag:     { slot: 'util', name: '수류탄', price: 0, level: 1, count: 2, desc: '터지면 주변에 큰 피해' },
   smoke:    { slot: 'util', name: '연막탄', price: 300, level: 1, count: 2, desc: '10초 동안 시야를 가립니다' },
@@ -73,8 +73,8 @@ export const DROPS = {
 // 나오는 비율 (클수록 자주). 무기는 바닥에 나오지 않습니다: 상점에서 사거나 조건을 채워 받습니다
 export const LOOT_TABLE = [['bandage', 20], ['medkit', 7], ['drink', 9], ['frag', 9], ['smoke', 6], ['flash', 6], ['helmet', 8], ['vest', 8],
   ['boots', 5], ['springs', 5]];
-// 조각이 나오는 자리 (지도 가장자리)
-export const SHARD_SPOTS = [[-32, 0, -20], [32, 0, 20], [-12, 0, 32], [12, 0, -32], [32, 0, -18], [-32, 0, 20], [-3, 0, -32], [3, 0, 32]];
+// 조각은 맵 가운데 단 위에 하나씩 나옵니다. first = 경기 시작 뒤, every = 누가 먹은 뒤 (ms), perMatch = 한 사람이 한 판에 먹는 한도
+export const SHARD = { at: [0, 1.1, -2.2], first: 20000, every: 40000, perMatch: 2 };
 
 // ── 지도: [중심x, 중심z, 가로, 높이, 세로, 색] ──
 export const HALF = 34; // 담장까지의 거리
@@ -115,4 +115,4 @@ export const LOOT_SPOTS = [
 
 // 개발자 도구 콘솔에서 수치를 바꾸지 못하게 얼립니다
 const freeze = o => { if (o && typeof o === 'object') { Object.values(o).forEach(freeze); Object.freeze(o); } return o; };
-[SLOTS, ITEMS, CLASSES, DROPS, LOOT_TABLE, MAP, SPAWNS, TEAM_SPAWNS, ZONE, LOOT_SPOTS, SHARD_SPOTS].forEach(freeze);
+[SLOTS, ITEMS, CLASSES, DROPS, LOOT_TABLE, MAP, SPAWNS, TEAM_SPAWNS, ZONE, LOOT_SPOTS, SHARD].forEach(freeze);
