@@ -1,5 +1,5 @@
 // 경기 결과 화면과 라운드 사이 보상
-import { DROPS } from './data.js?v=6';
+import { DROPS } from './data.js?v=7';
 
 const el = (tag, text, cls) => {
   const n = document.createElement(tag);

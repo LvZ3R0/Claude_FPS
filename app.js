@@ -1,12 +1,12 @@
 // 시작점: 로그인, 로비, 상점, 클래스, 설정, 그리고 화면 보호(확대·새로고침 방지)
-import { ITEMS, CLASSES, SLOTS, levelOf, xpFor } from './data.js?v=6';
-import { createRenderer } from './render.js?v=6';
-import { createBackend } from './net.js?v=6';
-import { createSocial, newIdentity, isCode } from './social.js?v=6';
-import { ICONS } from './icons.js?v=6';
-import { initMatch, startMatch, leaveMatch, leaveRoomNow, notice, updateMatch, drawMatch, openMenu, running, unlockAudio, isTouch, debug } from './match.js?v=6';
-import { MISSIONS, today, daily, dailyKeys } from './missions.js?v=6';
-import { applyLayout, openEditor } from './layout.js?v=6';
+import { ITEMS, CLASSES, SLOTS, levelOf, xpFor } from './data.js?v=7';
+import { createRenderer } from './render.js?v=7';
+import { createBackend } from './net.js?v=7';
+import { createSocial, newIdentity, isCode } from './social.js?v=7';
+import { ICONS } from './icons.js?v=7';
+import { initMatch, startMatch, leaveMatch, leaveRoomNow, notice, updateMatch, drawMatch, openMenu, running, unlockAudio, isTouch, debug } from './match.js?v=7';
+import { MISSIONS, today, daily, dailyKeys } from './missions.js?v=7';
+import { applyLayout, openEditor } from './layout.js?v=7';
 
 const $ = id => document.getElementById(id);
 const el = (tag, text, cls) => {

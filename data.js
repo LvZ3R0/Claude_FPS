@@ -3,6 +3,8 @@ export const ROUND = 180;
 export const SHIELD_MS = 3000; // 데스매치에서 출격한 직후의 보호막
 export const REFLECT = .5;     // 거울병이 되돌리는 비율. 나머지는 거울병이 받습니다
 export const START_COINS = 500;
+// 유령의 은신: heal = 초당 회복, speed = 이속 배율, near = 적이 이 거리(m) 안에 와야 아주 희미하게 보임
+export const STEALTH = { heal: 5, speed: 1.25, near: 2.5 };
 export const PRACTICE = .5;    // 봇 연습에서 얻는 것(경험치·코인·해금·미션)은 온라인의 절반
 // 연속 처치 보상 배율: 첫 처치 1배, 이어질 때마다 0.25씩 올라 5연속부터 2배. 죽으면 처음부터
 export const streakBonus = n => Math.min(2, 1 + .25 * (Math.max(1, n) - 1));
@@ -47,7 +49,7 @@ export const CLASSES = {
   hunter: { name: '사냥꾼', hp: 95, speed: 1, color: [.3, .68, .33], ability: '탐지 파동', icon: 'scan', cd: 18, time: 4,
     passive: '체력이 절반 이하인 적이 벽 너머로 보임', desc: '4초 동안 모든 적이 보입니다. 은신도 드러납니다', style: '추적해서 마무리하는 분', beats: 'ghost', loses: 'mirror', why: '탐지 파동이 은신을 벗깁니다' },
   ghost: { name: '유령', hp: 80, speed: 1.08, color: [.58, .42, .85], ability: '은신', icon: 'ghost', cd: 16, time: 5,
-    passive: '앉아서 가만히 있으면 투명', desc: '5초 동안 투명해집니다. 공격하면 풀립니다', style: '숨어 있다가 뒤를 치는 분', beats: 'acrobat', loses: 'hunter', why: '보이지 않으면 뛰어도 피하기 어렵습니다' },
+    passive: '앉아서 가만히 있으면 투명', desc: '5초 동안 투명해집니다. 은신 중에는 체력이 차고 빨라집니다. 공격하면 풀립니다', style: '숨어 있다가 뒤를 치는 분', beats: 'acrobat', loses: 'hunter', why: '보이지 않으면 뛰어도 피하기 어렵습니다' },
 };
 
 export const xpFor = lv => 150 * lv * (lv - 1);
@@ -115,4 +117,4 @@ export const LOOT_SPOTS = [
 
 // 개발자 도구 콘솔에서 수치를 바꾸지 못하게 얼립니다
 const freeze = o => { if (o && typeof o === 'object') { Object.values(o).forEach(freeze); Object.freeze(o); } return o; };
-[SLOTS, ITEMS, CLASSES, DROPS, LOOT_TABLE, MAP, SPAWNS, TEAM_SPAWNS, ZONE, LOOT_SPOTS, SHARD].forEach(freeze);
+[SLOTS, ITEMS, CLASSES, DROPS, LOOT_TABLE, MAP, SPAWNS, TEAM_SPAWNS, ZONE, LOOT_SPOTS, SHARD, STEALTH].forEach(freeze);

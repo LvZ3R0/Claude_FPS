@@ -1,5 +1,5 @@
 // 일일 미션과 조건형 무기 해금. 봇 연습에서 한 것은 절반으로 셉니다
-import { ITEMS } from './data.js?v=6';
+import { ITEMS } from './data.js?v=7';
 
 // 누적 기록을 더하고, 이번에 해금된 무기를 돌려줍니다
 export function unlock(profile, stat, n) {

@@ -1,6 +1,6 @@
 // 심판: 아이템이 놓이고 주워지는 것, 경기의 시작·라운드·끝, 팀, 리매치를 판정합니다.
 // 온라인에서는 방장의 기기에서만 돌아가고, 결과를 모두에게 알려 줍니다.
-import { DROPS, LOOT_TABLE, LOOT_SPOTS, SHARD, ROUND } from './data.js?v=6';
+import { DROPS, LOOT_TABLE, LOOT_SPOTS, SHARD, ROUND } from './data.js?v=7';
 
 export const WIN_SCORE = 5, ROUND_LIMIT = 90;
 const COUNT_MS = 3000, END_MS = 6000, OVER_MS = 10000, RESPAWN_MS = 25000, DROP_MS = 30000;

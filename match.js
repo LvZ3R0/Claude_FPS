@@ -1,14 +1,14 @@
 // 경기 진행: 이동, 사격, 근접, 아이템, 어빌리티, 봇, 화면 표시, 조작
-import { SHARD, PRACTICE, streakBonus, ROUND, ITEMS, CLASSES, DROPS, MAP, HALF, SPAWNS, TEAM_SPAWNS, ZONE, SHIELD_MS, REFLECT } from './data.js?v=6';
-import { createReferee, sideOf, WIN_SCORE, ROUND_LIMIT } from './world.js?v=6';
-import { newGear, cycle, canTake, equip, spend, spoils, absorb, BAG_SIZE } from './inventory.js?v=6';
-import { makeOffer, renderPicks, renderResult } from './results.js?v=6';
-import { advance, unlock } from './missions.js?v=6';
-import { applyLayout, closeEditor } from './layout.js?v=6';
-import { createGuard } from './guard.js?v=6';
-import { createChat, cleanText } from './chat.js?v=6';
-import { mul, T, RX, RY } from './render.js?v=6';
-import { ICONS } from './icons.js?v=6';
+import { STEALTH, SHARD, PRACTICE, streakBonus, ROUND, ITEMS, CLASSES, DROPS, MAP, HALF, SPAWNS, TEAM_SPAWNS, ZONE, SHIELD_MS, REFLECT } from './data.js?v=7';
+import { createReferee, sideOf, WIN_SCORE, ROUND_LIMIT } from './world.js?v=7';
+import { newGear, cycle, canTake, equip, spend, spoils, absorb, BAG_SIZE } from './inventory.js?v=7';
+import { makeOffer, renderPicks, renderResult } from './results.js?v=7';
+import { advance, unlock } from './missions.js?v=7';
+import { applyLayout, closeEditor } from './layout.js?v=7';
+import { createGuard } from './guard.js?v=7';
+import { createChat, cleanText } from './chat.js?v=7';
+import { mul, T, RX, RY } from './render.js?v=7';
+import { ICONS } from './icons.js?v=7';
 
 const $ = id => document.getElementById(id);
 const el = (tag, text, cls) => {
@@ -944,7 +944,9 @@ function updateBots(dt) {
     if (zone) b.goal = b.goal.map(v => clamp(v, 1 - zone, zone - 1));
     const gx = b.goal[0] - b.pos[0], gz = b.goal[1] - b.pos[2], len = Math.hypot(gx, gz) || 1;
     const bx = b.pos[0], bz = b.pos[2];
-    move(b, gx / len * 3 * dt, gz / len * 3 * dt, dt);
+    const pace = 3 * (b.stealth ? STEALTH.speed : 1);
+    if (b.stealth) b.hp = Math.min(CLASSES[b.cls].hp, b.hp + STEALTH.heal * dt);
+    move(b, gx / len * pace * dt, gz / len * pace * dt, dt);
     b.phase += dt * 9;
     if (b.ground && Math.hypot(b.pos[0] - bx, b.pos[2] - bz) < dt) { b.vy = 6.5; b.think = Math.min(b.think, .8); }
     b.yaw = target ? Math.atan2(b.pos[0] - target.pos[0], b.pos[2] - target.pos[2]) : Math.atan2(-gx, -gz);
@@ -1239,13 +1241,14 @@ export function updateMatch(dt) {
   } else {
     const max = G.cls.hp;
     if (m.hp < max && t - m.hurtAt > 5000) m.hp = Math.min(max, m.hp + 15 * dt);
+    if (G.stealth) m.hp = Math.min(max, m.hp + STEALTH.heal * dt); // 은신 중에는 맞은 직후에도 회복
 
     const w = current(), [f, s] = frozen() || G.overlay ? [0, 0] : moveInput(), moving = Math.hypot(f, s);
     if (frozen() || G.overlay) G.jump = false;
     const wantSprint = (keys.has('ShiftLeft') || input.sprint) && f > .5 && !m.crouch && !input.fire && !input.ads && !G.reloading;
     m.sprinting = wantSprint && m.ground;
     const raging = t < G.rageUntil;
-    let speed = 5.6 * G.cls.speed * (raging ? 1.35 : 1) * (w.speed || 1) * (m.sprinting ? 1.45 : 1) * (m.crouch ? .55 : 1) * (input.ads ? .6 : 1) * (G.inv.feet === 'boots' ? 1.12 : 1) * (t < G.speedUntil ? 1.25 : 1);
+    let speed = 5.6 * G.cls.speed * (raging ? 1.35 : 1) * (w.speed || 1) * (m.sprinting ? 1.45 : 1) * (m.crouch ? .55 : 1) * (input.ads ? .6 : 1) * (G.inv.feet === 'boots' ? 1.12 : 1) * (t < G.speedUntil ? 1.25 : 1) * (G.stealth ? STEALTH.speed : 1);
     const sin = Math.sin(m.yaw), cos = Math.cos(m.yaw);
     const tx = (-sin * f + cos * s) * speed, tz = (-cos * f - sin * s) * speed;
     // 가속과 감속을 두어 미끄러지듯 움직이게 합니다
@@ -1343,9 +1346,10 @@ export function drawMatch() {
     }
   }
   // 반투명한 것은 마지막에
-  for (const p of everyone()) if (p.alive !== false && hidden(p)) R.player({ ...p, alpha: .07 });
-  for (const p of everyone()) if (p.alive !== false && p.safe) R.box(T(p.pos[0], p.pos[1] + 1, p.pos[2]), [1.35, 2.25, 1.35], [1, .82, .3], { alpha: .35, flat: 1, edge: .04 });
-  for (const p of everyone()) if (p.alive !== false && p.shield) R.box(T(p.pos[0], p.pos[1] + 1, p.pos[2]), [1.3, 2.2, 1.3], [.75, .88, 1], { alpha: .4, flat: 1, edge: .04 });
+  // 은신한 적은 그리지 않습니다. 몸이 닿을 만큼 가까울 때만 희미하게 보입니다
+  for (const p of everyone()) if (p.alive !== false && hidden(p) && Math.hypot(p.pos[0] - eye[0], p.pos[2] - eye[2]) < STEALTH.near) R.player({ ...p, alpha: .05 });
+  for (const p of everyone()) if (p.alive !== false && !hidden(p) && p.safe) R.box(T(p.pos[0], p.pos[1] + 1, p.pos[2]), [1.35, 2.25, 1.35], [1, .82, .3], { alpha: .35, flat: 1, edge: .04 });
+  for (const p of everyone()) if (p.alive !== false && !hidden(p) && p.shield) R.box(T(p.pos[0], p.pos[1] + 1, p.pos[2]), [1.3, 2.2, 1.3], [.75, .88, 1], { alpha: .4, flat: 1, edge: .04 });
   for (const s of G.smokes) {
     const grow = Math.min(1, (10 - s.t) * 2), alpha = Math.min(.62, s.t / 3);
     for (let i = 0; i < 12; i++) {
