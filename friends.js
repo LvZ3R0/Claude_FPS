@@ -1,5 +1,5 @@
 // 친구: 요청, 1:1 신청과 초대, 메시지, 끊기. 서버가 없어 둘 다 접속해 있을 때만 전해집니다
-import { isCode } from './social.js?v=9';
+import { isCode } from './social.js?v=10';
 
 const $ = id => document.getElementById(id);
 const el = (tag, text, cls) => {

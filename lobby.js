@@ -1,8 +1,8 @@
 // 대기방: 자리·팀·AI·맵을 정하고 함께 출발합니다. 설정은 방장이 정하고 모두에게 알려 줍니다
-import { ITEMS, CLASSES, MAPS, BOT_LEVELS } from './data.js?v=9';
-import { titleName } from './feats.js?v=9';
-import { MAX_PLAYERS, cleanSetup } from './net.js?v=9';
-import { cleanText } from './chat.js?v=9';
+import { ITEMS, CLASSES, MAPS, BOT_LEVELS } from './data.js?v=10';
+import { titleName } from './feats.js?v=10';
+import { MAX_PLAYERS, cleanSetup } from './net.js?v=10';
+import { cleanText } from './chat.js?v=10';
 
 const $ = id => document.getElementById(id);
 const el = (tag, text, cls) => {

@@ -1,15 +1,15 @@
 // 시작점: 로그인, 로비, 상점, 클래스, 설정, 그리고 화면 보호(확대·새로고침 방지)
-import { ITEMS, CLASSES, SLOTS, levelOf, xpFor } from './data.js?v=9';
-import { CHALLENGES, TIER_COINS, titleName, earnedTitles, tierOf, valueOf } from './feats.js?v=9';
-import { createRenderer } from './render.js?v=9';
-import { createBackend } from './net.js?v=9';
-import { createSocial, newIdentity } from './social.js?v=9';
-import { createFriends } from './friends.js?v=9';
-import { createLobby } from './lobby.js?v=9';
-import { ICONS } from './icons.js?v=9';
-import { initMatch, startMatch, leaveMatch, leaveRoomNow, notice, updateMatch, drawMatch, openMenu, running, unlockAudio, isTouch, debug } from './match.js?v=9';
-import { MISSIONS, today, daily, dailyKeys } from './missions.js?v=9';
-import { applyLayout, openEditor } from './layout.js?v=9';
+import { ITEMS, CLASSES, SLOTS, levelOf, xpFor } from './data.js?v=10';
+import { CHALLENGES, TIER_COINS, titleName, earnedTitles, tierOf, valueOf } from './feats.js?v=10';
+import { createRenderer } from './render.js?v=10';
+import { createBackend } from './net.js?v=10';
+import { createSocial, newIdentity } from './social.js?v=10';
+import { createFriends } from './friends.js?v=10';
+import { createLobby } from './lobby.js?v=10';
+import { ICONS } from './icons.js?v=10';
+import { initMatch, startMatch, leaveMatch, leaveRoomNow, notice, updateMatch, drawMatch, openMenu, running, unlockAudio, isTouch, debug } from './match.js?v=10';
+import { MISSIONS, today, daily, dailyKeys } from './missions.js?v=10';
+import { applyLayout, openEditor } from './layout.js?v=10';
 
 const $ = id => document.getElementById(id);
 const el = (tag, text, cls) => {

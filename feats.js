@@ -1,5 +1,5 @@
 // 도전 과제, 칭호, 전적 기록. 목표와 보상을 바꾸고 싶으면 여기를 고치면 됩니다
-import { CLASSES } from './data.js?v=9';
+import { CLASSES } from './data.js?v=10';
 
 // goals = 단계별 목표, titles = 그 단계를 채우면 얻는 칭호 (null = 코인만)
 // best = 쌓는 것이 아니라 가장 높았던 기록
@@ -23,10 +23,10 @@ export const TIER_COINS = [100, 300, 1000];
 const TITLES = Object.fromEntries(Object.entries(CHALLENGES).flatMap(([key, c]) => c.titles.map((t, i) => t && [`${key}${i}`, t]).filter(Boolean)));
 export const titleName = id => (Object.hasOwn(TITLES, id) ? TITLES[id] : '');
 
-const COUNTERS = [...Object.keys(CHALLENGES).filter(k => k !== 'classes'), 'shots', 'hits', 'top']; // top = 화면에 보여 줄 실제 최고 연속 (절반 계산 안 함)
-const halves = v => (Number.isFinite(v) && v > 0 ? Math.round(v * 2) / 2 : 0);
+const COUNTERS = [...Object.keys(CHALLENGES).filter(k => k !== 'classes'), 'shots', 'hits', 'top']; // top = 화면에 보여 줄 실제 최고 연속 (AI 비율 적용 안 함)
+const quarters = v => (Number.isFinite(v) && v > 0 ? Math.round(v * 4) / 4 : 0);
 export function cleanStats(raw) {
-  const out = Object.fromEntries(COUNTERS.map(k => [k, halves(raw?.[k])]));
+  const out = Object.fromEntries(COUNTERS.map(k => [k, quarters(raw?.[k])]));
   out.cls = [...new Set(Array.isArray(raw?.cls) ? raw.cls : [])].filter(id => Object.hasOwn(CLASSES, id));
   return out;
 }
@@ -43,7 +43,7 @@ export function progress(profile, deltas) {
   const before = keys.map(k => tierOf(s, k));
   for (const [k, n] of Object.entries(deltas)) {
     if (k === 'cls') s.cls = [...new Set([...s.cls, ...n])].filter(id => Object.hasOwn(CLASSES, id));
-    else if (COUNTERS.includes(k) && n > 0) s[k] = CHALLENGES[k]?.best || k === 'top' ? Math.max(s[k], halves(n)) : halves(s[k] + n);
+    else if (COUNTERS.includes(k) && n > 0) s[k] = CHALLENGES[k]?.best || k === 'top' ? Math.max(s[k], quarters(n)) : quarters(s[k] + n);
   }
   return keys.flatMap((k, i) => {
     const c = CHALLENGES[k], done = [];

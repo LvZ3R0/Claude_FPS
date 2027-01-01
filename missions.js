@@ -1,5 +1,5 @@
-// 일일 미션과 조건형 무기 해금. 봇 연습에서 한 것은 절반으로 셉니다
-import { ITEMS } from './data.js?v=9';
+// 일일 미션과 조건형 무기 해금. 봇 연습에서 한 것은 PRACTICE 비율로 셉니다
+import { ITEMS } from './data.js?v=10';
 
 // 누적 기록을 더하고, 이번에 해금된 무기를 돌려줍니다
 export function unlock(profile, stat, n) {
@@ -41,7 +41,7 @@ export function advance(profile, deltas, day = today()) {
   const d = daily(profile, day), finished = [];
   for (const k of dailyKeys(day)) {
     if (!(deltas[k] > 0) || d.done.includes(k)) continue;
-    d.prog[k] = Math.min(MISSIONS[k].goal, (d.prog[k] || 0) + Math.round(deltas[k] * 2) / 2);
+    d.prog[k] = Math.min(MISSIONS[k].goal, (d.prog[k] || 0) + Math.round(deltas[k] * 4) / 4);
     if (d.prog[k] >= MISSIONS[k].goal) {
       d.done.push(k);
       profile.coins += MISSIONS[k].coins;

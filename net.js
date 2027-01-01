@@ -3,9 +3,9 @@
 //  - 온라인 대전: PeerJS 를 이용한 브라우저끼리의 직접 연결(P2P)
 //    방에 먼저 들어온 사람이 '방장'이 되어 다른 사람들의 정보를 전달합니다.
 
-import { START_COINS, ITEMS, CLASSES, MAPS, BOT_LEVELS } from './data.js?v=9';
-import { openVault } from './vault.js?v=9';
-import { cleanStats, earnedTitles } from './feats.js?v=9';
+import { START_COINS, ITEMS, CLASSES, MAPS, BOT_LEVELS } from './data.js?v=10';
+import { openVault } from './vault.js?v=10';
+import { cleanStats, earnedTitles } from './feats.js?v=10';
 
 const PEERJS_URL = 'https://unpkg.com/peerjs@1.5.5/dist/peerjs.min.js';
 export const PREFIX = 'blockarena-lvz3r0-v7-'; // 다른 PeerJS 프로그램과 방 이름이 겹치지 않게
@@ -51,7 +51,7 @@ const blankProfile = nick => ({ nick, xp: 0, kills: 0, deaths: 0, matches: 0, wi
 function normalize(p) {
   p.coins = Number.isFinite(p.coins) ? Math.max(0, Math.floor(p.coins)) : START_COINS;
   p.owned = [...new Set([...STARTER, ...(Array.isArray(p.owned) ? p.owned : [])])].filter(id => Object.hasOwn(ITEMS, id));
-  p.unlock = { kills: halves(p.unlock?.kills), shards: halves(p.unlock?.shards), dmg: halves(p.unlock?.dmg) };
+  p.unlock = { kills: quarters(p.unlock?.kills), shards: quarters(p.unlock?.shards), dmg: quarters(p.unlock?.dmg) };
   // 조건형 무기는 기록이 채워진 만큼만 가질 수 있습니다
   // (미니건을 예전 조건인 30번 처치로 연 사람은 그대로 둡니다)
   const earned = id => !ITEMS[id].special || p.unlock[ITEMS[id].special.stat] >= ITEMS[id].special.need || (id === 'minigun' && p.unlock.kills >= 30);
@@ -81,7 +81,7 @@ function normalize(p) {
 }
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const count = v => (Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0);
-const halves = v => count(v * 2) / 2; // 해금 기록은 0.5 단위 (봇 연습)
+const quarters = v => count(v * 4) / 4; // 해금 기록은 0.25 단위 (봇 연습)
 
 export function checkInput(id, pw, nick, isRegister) {
   if (!/^[a-z0-9_]{3,16}$/.test(id)) throw new Error('아이디는 영문 소문자·숫자·_ 3~16자입니다.');

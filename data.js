@@ -5,7 +5,7 @@ export const REFLECT = .5;     // 거울병이 되돌리는 비율. 나머지는
 export const START_COINS = 500;
 // 유령의 은신: heal = 초당 회복, speed = 이속 배율, near = 적이 이 거리(m) 안에 와야 아주 희미하게 보임
 export const STEALTH = { heal: 5, speed: 1.25, near: 2.5 };
-export const PRACTICE = .5;    // 봇 연습에서 얻는 것(경험치·코인·해금·미션)은 온라인의 절반
+export const PRACTICE = .75;   // 봇 연습에서 얻는 것(경험치·코인·해금·미션·도전 과제)은 온라인의 75%
 // 연속 처치 보상 배율: 첫 처치 1배, 이어질 때마다 0.25씩 올라 5연속부터 2배. 죽으면 처음부터
 export const streakBonus = n => Math.min(2, 1 + .25 * (Math.max(1, n) - 1));
 
@@ -25,7 +25,7 @@ export const ITEMS = {
   katana:   { slot: 'melee', name: '카타나', price: 900, level: 3, dmg: 70, gap: .55, range: 3.1, melee: true, speed: 1.1, desc: '긴 사거리. 뒤에서 치면 2배' },
   hammer:   { slot: 'melee', name: '전투 망치', price: 1200, level: 5, dmg: 110, gap: 1.0, range: 2.7, melee: true, desc: '느리지만 대부분 한 방' },
 
-  // 살 수 없고 조건을 채우면 계속 쓸 수 있게 해금되는 무기 (봇 연습은 절반으로 셉니다)
+  // 살 수 없고 조건을 채우면 계속 쓸 수 있게 해금되는 무기 (봇 연습은 PRACTICE 비율로 셉니다)
   minigun:  { slot: 'primary', special: { stat: 'dmg', need: 8000, label: '피해' }, name: '미니건', price: 0, level: 1, dmg: 10, head: 1.3, gap: .06, mag: 150, reload: 4.5, spread: .034, bloom: 0, recoil: .005, spinUp: .8, heat: 45, cool: 2.5, fireSlow: .6, zoom: 1.2, auto: true, speed: .8, desc: '0.8초 돌린 뒤 발사. 45발 쏘면 과열되고, 쏘는 동안 느려집니다' },
   railgun:  { slot: 'primary', special: { stat: 'shards', need: 8, label: '조각' }, name: '레일건', price: 0, level: 1, dmg: 85, gap: 1.3, mag: 4, reload: 2.6, spread: .018, recoil: .055, charge: .4, pierce: true, zoom: 2, desc: '0.4초 모아 쏩니다. 얇은 벽 하나를 뚫습니다' },
 
