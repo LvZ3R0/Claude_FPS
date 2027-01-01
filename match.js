@@ -1,14 +1,15 @@
 // 경기 진행: 이동, 사격, 근접, 아이템, 어빌리티, 봇, 화면 표시, 조작
-import { STEALTH, SHARD, PRACTICE, streakBonus, ITEMS, CLASSES, DROPS, HALF, ZONE, SHIELD_MS, REFLECT, FIRE, MINE, WALL, WAVE, HOOK, REWIND, BOT_LEVELS, armorOf, mapOf } from './data.js?v=8';
-import { createReferee, sideOf, isBot, WIN_SCORE, ROUND_LIMIT } from './world.js?v=8';
-import { newGear, cycle, canTake, equip, spend, spoils, absorb, BAG_SIZE } from './inventory.js?v=8';
-import { makeOffer, renderPicks, renderResult } from './results.js?v=8';
-import { advance, unlock } from './missions.js?v=8';
-import { applyLayout, closeEditor } from './layout.js?v=8';
-import { createGuard } from './guard.js?v=8';
-import { createChat, cleanText } from './chat.js?v=8';
-import { mul, T, RX, RY } from './render.js?v=8';
-import { ICONS } from './icons.js?v=8';
+import { STEALTH, SHARD, PRACTICE, streakBonus, ITEMS, CLASSES, DROPS, HALF, ZONE, SHIELD_MS, REFLECT, FIRE, MINE, WALL, WAVE, HOOK, REWIND, BOT_LEVELS, SLIDE, MOVE, armorOf, mapOf } from './data.js?v=9';
+import { progress, titleName } from './feats.js?v=9';
+import { createReferee, sideOf, isBot, WIN_SCORE, ROUND_LIMIT } from './world.js?v=9';
+import { newGear, cycle, canTake, equip, spend, spoils, absorb, BAG_SIZE } from './inventory.js?v=9';
+import { makeOffer, renderPicks, renderResult } from './results.js?v=9';
+import { advance, unlock } from './missions.js?v=9';
+import { applyLayout, closeEditor } from './layout.js?v=9';
+import { createGuard } from './guard.js?v=9';
+import { createChat, cleanText } from './chat.js?v=9';
+import { mul, T, RX, RY } from './render.js?v=9';
+import { ICONS } from './icons.js?v=9';
 
 const $ = id => document.getElementById(id);
 const el = (tag, text, cls) => {
@@ -200,9 +201,9 @@ export function startMatch(room, setup) {
   const mode = setup.mode, map = mapOf(setup.map);
   BASE = SOLIDS = map.boxes;
   G = {
-    room, mode, setup, map, run: setup.run, hold: null, publishedAt: 0, ref: null, world: { loot: [], match: null }, inv: newGear(load.util), guard: createGuard(canSee, canPierce), matchShards: 0, shardId: 0, spin: 0, charge: 0, opened: [],
+    room, mode, setup, map, run: setup.run, hold: null, publishedAt: 0, ref: null, world: { loot: [], match: null }, inv: newGear(load.util), guard: createGuard(canSee, canPierce), matchShards: 0, shardId: 0, spin: 0, charge: 0, opened: [], titlesWon: [],
     aimed: new Map(), credited: new Map(), pending: new Map(), rejected: new Map(), phaseKey: '', speedUntil: 0, overlay: false, pick: null, worldAt: 0, shown: false, joined: 0, liveFrom: 0, game: null, over: false, k: 0, d: 0, dmg: 0, streak: 0,
-    showResult: null, voted: false, votedAt: 0, offer: null, choice: 0, death: null, pings: [], pingAt: 0, zoneTick: 0, zoned: false, todo: {}, flushAt: 0, itemSig: '', gearSig: '',
+    showResult: null, voted: false, votedAt: 0, offer: null, choice: 0, death: null, pings: [], pingAt: 0, zoneTick: 0, zoned: false, todo: {}, flushAt: 0, feats: {}, killAt: -1e9, multi: 0, nemesis: '', shots: 0, hits: 0, heads: 0, best: 0, slidAt: -1e9, groundAt: 0, slideAt: 0, itemSig: '', gearSig: '',
     me: { pos: [0, 0, 0], vy: 0, vx: 0, vz: 0, ground: true, yaw: 0, pitch: 0, hp: 100, alive: true, respawn: 0, hurtAt: 0, safeUntil: 0, crouch: false, slide: 0, dash: 0 },
     load, cls: CLASSES[load.cls], guns: [], slot: 0, prevSlot: 0, util: 0,
     cooldown: 0, dt: 0, reloading: 0, reloadTime: 1, kick: 0, punch: 0, bloom: 0, swing: 0, flashShot: 0, ads: 0, sway: [0, 0], bob: 0, heat: 0, hot: false,
@@ -307,7 +308,7 @@ function sendState() {
   const m = G.me, r = v => Math.round(v * 100) / 100;
   G.room.send({
     n: ctx.user().profile.nick, x: r(m.pos[0]), y: r(m.pos[1]), z: r(m.pos[2]), ry: r(m.yaw),
-    al: m.alive, pr: m.alive && performance.now() < m.safeUntil, rg: performance.now() < G.rageUntil, w: G.guns[G.slot].id, fc: ctx.user().profile.identity?.code ?? '', g: [G.inv.head > 0, G.inv.body > 0], c: G.load.cls, cr: m.crouch, sh: performance.now() < G.shieldUntil, st: G.stealth, hp: Math.ceil(m.hp),
+    ti: ctx.user().profile.title ?? '', al: m.alive, pr: m.alive && performance.now() < m.safeUntil, rg: performance.now() < G.rageUntil, w: G.guns[G.slot].id, fc: ctx.user().profile.identity?.code ?? '', g: [G.inv.head > 0, G.inv.body > 0], c: G.load.cls, cr: m.crouch, sh: performance.now() < G.shieldUntil, st: G.stealth, hp: Math.ceil(m.hp),
     k: G.k, d: G.d, dm: Math.round(G.dmg), r: G.game ?? 0, t: Math.floor(ctx.net.now()),
   });
 }
@@ -484,7 +485,22 @@ function openChat() {
 
 // ═════════════ 일일 미션 ═════════════
 function tally(kind, n) { G.todo[kind] = (G.todo[kind] || 0) + n * rate(); }
+// 도전 과제 기록. AI 상대로 한 것은 절반
+function feat(key, n = 1, victim) { G.feats[key] = (G.feats[key] || 0) + n * rate(victim); }
+function flushFeats() {
+  if (!Object.keys(G.feats).length) return;
+  const deltas = G.feats;
+  let done = [];
+  G.feats = {};
+  ctx.net.update(p => { done = progress(p, deltas); });
+  for (const d of done) {
+    feed(`도전 과제 달성: ${d.name} ${d.goal}  +${d.coins} 코인`);
+    if (d.title) G.titlesWon.push(d.title);
+    if (d.title) banner(`칭호 '${d.title}' 획득`, '로비의 도전 탭에서 달 수 있습니다', 2200);
+  }
+}
 function flushTally() {
+  if (G) flushFeats();
   if (!G || !Object.keys(G.todo).length) return;
   const deltas = G.todo;
   let finished = [];
@@ -606,6 +622,7 @@ function hurtMe(dmg, fromId, fromName, head, fromPos, how, raw = false) {
     : { title: raw ? '구역 밖에서 쓰러짐' : '내 수류탄에 쓰러짐', info: '' };
   m.hp = 0;
   m.alive = false;
+  if (foe) G.nemesis = fromId;
   G.charge = G.spin = 0;
   G.hook = G.lunge = null;
   m.respawn = rounds() && match()?.phase !== 'wait' ? Infinity : 3;
@@ -615,15 +632,44 @@ function hurtMe(dmg, fromId, fromName, head, fromPos, how, raw = false) {
   G.streak = 0;
   input.ads = false;
   ctx.net.addStats({ deaths: 1 });
-  feed(story(fromName, how, myName));
+  feed(story(fromName, head ? `${how} (헤드샷)` : how, myName));
   G.room?.emit({ type: 'kill', from: myId(), to: fromId || '', kn: fromName, vn: myName, head, how, t: Math.floor(now()) });
   const b = G.bots.find(x => x.id === fromId); // 내가 움직이는 AI 가 처치
   if (b) b.k++;
 }
 
+const BOOM_HOW = ['수류탄', '지뢰', '화염병'];
+const MELEE_HOW = Object.values(ITEMS).filter(w => w.melee).map(w => w.name);
+const MULTI = ['더블 킬', '트리플 킬', '쿼드라 킬', '학살'];
+// 이번 처치가 어떤 처치였는지 (칭호·도전 과제와 알림에 씁니다)
+function killStory(head, how, victim) {
+  const m = G.me, t = performance.now(), foe = everyone().find(p => p.id === victim);
+  const boom = BOOM_HOW.includes(how), melee = MELEE_HOW.includes(how), gun = !boom && !melee && how !== '반사';
+  const far = foe ? Math.round(Math.hypot(foe.pos[0] - m.pos[0], foe.pos[2] - m.pos[2])) : 0;
+  G.multi = t - G.killAt < 4000 ? G.multi + 1 : 1;
+  G.killAt = t;
+  const k = {
+    boom, melee, far,
+    slide: m.alive && !boom && (m.slide > 0 || t - G.slidAt < 300),
+    air: m.alive && !boom && t - G.groundAt > 150,
+    long: m.alive && gun && far >= 25,
+    revenge: victim === G.nemesis,
+    first: G.k === 1 && everyone().every(p => !p.k),
+  };
+  if (k.revenge) G.nemesis = '';
+  if (head) G.heads++;
+  G.best = Math.max(G.best, G.streak);
+  for (const key of ['kills', head && 'heads', melee && 'melee', boom && 'boom', k.slide && 'slide', k.air && 'air', k.long && 'long', k.revenge && 'revenge', G.multi >= 2 && 'multi']) if (key) feat(key, 1, victim);
+  G.feats.streak = Math.max(G.feats.streak || 0, Math.floor(G.streak * rate(victim)));
+  G.feats.top = G.best;
+  (G.feats.cls ??= []).push(G.load.cls);
+  return k;
+}
+
 function gotKill(name, head, how, victim) {
   G.k++;
   G.streak++;
+  const k = killStory(head, how, victim);
   tally('kills', 1, victim);
   if (head) tally('heads', 1, victim);
   if (G.load.cls === 'berserker' && G.me.alive) G.me.hp = Math.min(G.cls.hp, G.me.hp + 50);
@@ -631,8 +677,11 @@ function gotKill(name, head, how, victim) {
   ctx.net.addStats({ kills: 1, xp, coins });
   tone(660, .1, .14, 'triangle');
   tone(990, .18, .14, 'triangle', .09);
-  banner(G.streak > 1 ? `${G.streak}연속 처치  보상 ${bonus}배` : head ? '헤드샷' : '처치', `${name}   +${xp} 경험치  +${coins} 코인`);
-  feed(story(ctx.user().profile.nick, how, name));
+  const multi = G.multi >= 2 ? MULTI[Math.min(G.multi - 2, MULTI.length - 1)] : '';
+  const medals = [k.first && '첫 처치', k.revenge && '복수', head && multi && '헤드샷', k.slide && '슬라이딩 처치', k.air && '공중 처치', k.long && `원거리 ${k.far}m`, G.streak > 1 && `${G.streak}연속 (보상 ${bonus}배)`].filter(Boolean);
+  if (multi) tone(1320, .22, .14, 'triangle', .2);
+  banner(multi || (head ? '헤드샷' : '처치'), `${name}   +${xp} 경험치  +${coins} 코인${medals.length ? `\n${medals.join('   ')}` : ''}`);
+  feed(story(ctx.user().profile.nick, head ? `${how} (헤드샷)` : how, name));
 }
 
 // 내가 상대를 맞혔을 때
@@ -786,7 +835,7 @@ function onEvent(e) {
       if (t - (G.aimed.get(e.from) ?? -1e9) > 8000 || t - (G.credited.get(e.from) ?? -1e9) < 2500) return;
       G.credited.set(e.from, t);
       gotKill(word(e.vn), !!e.head, word(e.how), e.from);
-    } else feed(story(word(e.kn), word(e.how), word(e.vn)));
+    } else feed(story(word(e.kn), e.head ? `${word(e.how)} (헤드샷)` : word(e.how), word(e.vn)));
   }
 }
 
@@ -849,6 +898,9 @@ function attack() {
     feed('과열! 식을 때까지 쏠 수 없습니다');
     noise(.6, .25, 5000);
   }
+  G.shots++;
+  feat('shots');
+  if (hits.size) { G.hits++; feat('hits'); }
   const out = {};
   for (const [id, h] of hits) { out[id] = { dmg: h.dmg, head: h.head }; dealDamage(h.target, h.dmg, h.head, true); }
   G.room?.emit({ type: 'shot', from: me.uid, n: me.profile.nick, w: g.id, o: muzzle, e: end, hits: out, t: Math.floor(now()) });
@@ -1312,7 +1364,7 @@ function syncOthers(dt) {
     const moved = Math.hypot(o.pos[0] - bx, o.pos[2] - bz);
     o.phase = moved > dt ? o.phase + Math.min(moved, 1) * 2.2 : 0;
     if (s.ai) G.botSeen.set(id, o); // 방장이 바뀌면 AI 의 점수를 이어받기 위해
-    Object.assign(o, { n: s.n, fc: s.fc, ai: s.ai, rg: s.rg, gear: s.g, dmg: s.r === G.game ? s.dm : 0, alive: s.al, safe: s.pr, w: s.w, cls: s.c, crouch: s.cr, shield: s.sh, stealth: s.st, hp: s.hp, k: s.r === G.game ? s.k : 0, d: s.r === G.game ? s.d : 0 });
+    Object.assign(o, { n: s.n, ti: s.ti, fc: s.fc, ai: s.ai, rg: s.rg, gear: s.g, dmg: s.r === G.game ? s.dm : 0, alive: s.al, safe: s.pr, w: s.w, cls: s.c, crouch: s.cr, shield: s.sh, stealth: s.st, hp: s.hp, k: s.r === G.game ? s.k : 0, d: s.r === G.game ? s.d : 0 });
   }
   for (const id of G.others.keys()) if (!seen.has(id)) G.others.delete(id);
 }
@@ -1321,8 +1373,8 @@ function syncOthers(dt) {
 const standings = () => {
   const scores = match()?.scores ?? {};
   return [
-    { id: myId(), n: ctx.user().profile.nick, k: G.k, d: G.d, dmg: Math.round(G.dmg), mine: true },
-    ...everyone().map(e => ({ id: e.id, n: e.n, k: e.k || 0, d: e.d || 0, dmg: Math.round(e.dmg || 0), mate: mate(e.id) })),
+    { id: myId(), n: ctx.user().profile.nick, title: titleName(ctx.user().profile.title), k: G.k, d: G.d, dmg: Math.round(G.dmg), mine: true },
+    ...everyone().map(e => ({ id: e.id, n: e.n, title: titleName(e.ti), k: e.k || 0, d: e.d || 0, dmg: Math.round(e.dmg || 0), mate: mate(e.id) })),
   ].map(x => ({ ...x, w: scores[sideOf(G.mode, match(), x.id)] || 0 })).sort((a, b) => b.w - a.w || b.k - a.k || a.d - b.d);
 };
 
@@ -1331,7 +1383,9 @@ function renderBoard(title) {
   head.append(...['', '닉네임', ...(rounds() ? ['승점'] : []), '처치', '사망'].map(t => el('th', t)));
   table.append(head, ...standings().map((s, i) => {
     const tr = el('tr', null, s.mine ? 'me' : s.mate ? 'mate' : '');
-    tr.append(el('td', i + 1), el('td', s.n), ...(rounds() ? [el('td', s.w)] : []), el('td', s.k), el('td', s.d));
+    const who = el('td', s.n);
+    if (s.title) who.append(el('small', s.title, 'title'));
+    tr.append(el('td', i + 1), who, ...(rounds() ? [el('td', s.w)] : []), el('td', s.k), el('td', s.d));
     return tr;
   }));
   $('board').replaceChildren(el('h2', title), table);
@@ -1408,12 +1462,14 @@ function finishGame(x) {
   if (xp) {
     ctx.net.addStats({ matches: 1, wins: won ? 1 : 0, xp, coins });
     tally('matches', 1);
-    if (won) tally('wins', 1);
+    feat('matches');
+    if (won) { tally('wins', 1); feat('wins'); }
   }
-  $('banner').textContent = '';
   flushTally();
+  $('banner').textContent = '';
   openOverlay();
-  G.showResult = renderResult($('result'), { title, rows, rounds: rounds(), reward: (xp ? `+${xp} 경험치   +${coins} 코인${r < 1 ? '  (AI 상대는 절반)' : ''}` : '이번 경기는 보상이 없습니다') + G.opened.map(id => `   ${ITEMS[id].name} 해금!`).join('') },
+  const mine = [`명중률 ${G.shots ? `${Math.round(100 * G.hits / G.shots)}%` : '-'}`, `헤드샷 처치 ${G.heads}`, `최고 연속 ${G.best}`].join('     ');
+  G.showResult = renderResult($('result'), { title, rows, mine, rounds: rounds(), reward: (xp ? `+${xp} 경험치   +${coins} 코인${r < 1 ? '  (AI 상대는 절반)' : ''}` : '이번 경기는 보상이 없습니다') + G.opened.map(id => `   ${ITEMS[id].name} 해금!`).join('') + G.titlesWon.map(t => `   칭호 '${t}' 획득!`).join('') },
     { onRematch: vote, onLeave: () => leaveMatch(), onRoom: !G.room || G.room.isHost ? toRoom : null });
   show('pause', false);
   show('result', true);
@@ -1461,8 +1517,11 @@ function updateState() {
   if (x.game !== G.game) {
     const again = G.game !== null;
     G.game = x.game;
-    G.k = G.d = G.streak = G.dmg = G.matchShards = 0;
+    G.k = G.d = G.streak = G.dmg = G.matchShards = G.shots = G.hits = G.heads = G.best = G.multi = 0;
+    G.nemesis = '';
+    G.killAt = -1e9;
     G.opened = [];
+    G.titlesWon = [];
     for (const b of G.bots) b.k = b.d = b.dmg = 0;
     G.voted = false;
     G.liveFrom = now();
@@ -1533,6 +1592,32 @@ function aimTarget() {
   return best;
 }
 
+// 관성 있는 이동: 속도가 서서히 붙고, 손을 떼도 조금 미끄러지며, 공중에서는 힘이 남습니다
+function glide(m, tx, tz, moving, speed, dt) {
+  if (m.dash > 0) return;
+  const have = Math.hypot(m.vx, m.vz);
+  if (m.slide > 0) {
+    const left = have * Math.exp(-SLIDE.drag * dt);
+    if (moving > .1 && have > .1) { // 누르고 있는 쪽으로 조금씩 꺾을 수 있습니다
+      const a = Math.min(1, 1.6 * dt), len = Math.hypot(tx, tz) || 1;
+      m.vx += (tx / len * have - m.vx) * a;
+      m.vz += (tz / len * have - m.vz) * a;
+    }
+    const now = Math.hypot(m.vx, m.vz) || 1;
+    m.vx *= left / now; m.vz *= left / now;
+    return;
+  }
+  const grip = m.ground ? (moving > .05 ? MOVE.accel : MOVE.brake) : moving > .05 ? MOVE.air : .3;
+  const a = Math.min(1, grip * dt), forward = tx * m.vx + tz * m.vz > 0;
+  m.vx += (tx - m.vx) * a;
+  m.vz += (tz - m.vz) * a;
+  if (m.ground || have <= speed) return;
+  // 공중: 달리기·슬라이딩으로 얻은 속도는 천천히 줄어듭니다. 대시처럼 아주 빠른 것은 금방 한계로 내려옵니다
+  const keep = have > MOVE.airMax ? Math.max(MOVE.airMax, have * Math.exp(-6 * dt)) : have * Math.exp(-.4 * dt);
+  const now = Math.hypot(m.vx, m.vz);
+  if (now > .1 && (forward || moving <= .05) && (now < keep || have > MOVE.airMax)) { m.vx *= keep / now; m.vz *= keep / now; }
+}
+
 export function updateMatch(dt) {
   if (!G) return;
   const m = G.me, t = performance.now();
@@ -1583,18 +1668,15 @@ export function updateMatch(dt) {
 
     const w = current(), [f, s] = frozen() || G.overlay ? [0, 0] : moveInput(), moving = Math.hypot(f, s);
     if (frozen() || G.overlay) G.jump = false;
-    const wantSprint = (keys.has('ShiftLeft') || input.sprint) && f > .5 && !m.crouch && !input.fire && !input.ads && !G.reloading;
+    // 자동 달리기를 켜면 앞으로 갈 때 저절로 달립니다 (PC에서는 Shift 가 걷기)
+    const wantSprint = (ctx.settings.autorun ? !keys.has('ShiftLeft') : keys.has('ShiftLeft') || input.sprint) && f > .5 && !m.crouch && !input.fire && !input.ads && !G.reloading;
     m.sprinting = wantSprint && m.ground;
     const raging = t < G.rageUntil;
     let speed = 5.6 * G.cls.speed * (raging ? 1.35 : 1) * (w.speed || 1) * (m.sprinting ? 1.45 : 1) * (m.crouch ? .55 : 1) * (input.ads ? .6 : 1) * (G.inv.feet === 'boots' ? 1.12 : 1) * (t < G.speedUntil ? 1.25 : 1) * (G.stealth ? STEALTH.speed : 1)
       * (G.load.cls === 'berserker' && w.melee ? 1.12 : 1) * (w.fireSlow && G.spin > 0 ? w.fireSlow : 1) * (t < G.slowUntil ? WAVE.factor : 1);
     const sin = Math.sin(m.yaw), cos = Math.cos(m.yaw);
     const tx = (-sin * f + cos * s) * speed, tz = (-cos * f - sin * s) * speed;
-    // 가속과 감속을 두어 미끄러지듯 움직이게 합니다
-    const grip = m.dash > 0 ? 0 : m.slide > 0 ? 1.6 : m.ground ? 13 : 3;
-    const a = Math.min(1, grip * dt);
-    m.vx += (tx - m.vx) * a;
-    m.vz += (tz - m.vz) * a;
+    glide(m, tx, tz, moving, speed, dt);
     m.dash -= dt;
     if (m.slide > 0 && (m.slide -= dt) <= 0) m.crouch = false; // 슬라이딩이 끝나면 일어섭니다
     if (G.hook) { // 갈고리에 끌려갑니다
@@ -1606,7 +1688,19 @@ export function updateMatch(dt) {
         m.dash = .08;
       }
     }
+    const bx = m.pos[0], bz = m.pos[2];
     move(m, m.vx * dt, m.vz * dt, dt);
+    if (m.dash <= 0) { // 벽에 막힌 방향의 속도는 남기지 않습니다
+      if (Math.abs(m.pos[0] - bx) < Math.abs(m.vx) * dt * .3) m.vx = 0;
+      if (Math.abs(m.pos[2] - bz) < Math.abs(m.vz) * dt * .3) m.vz = 0;
+    }
+    if (m.slide > 0) {
+      G.slidAt = t;
+      const gone = Math.hypot(m.pos[0] - bx, m.pos[2] - bz);
+      feat('slid', gone);
+      if (gone < 2.5 * dt) { m.slide = 0; m.crouch = false; } // 벽에 박으면 바로 일어섭니다
+    }
+    if (m.ground) G.groundAt = t;
     if (G.lunge && (G.lunge.t -= dt) <= 0) { // 달려든 끝에 칩니다
       const { id } = G.lunge;
       G.lunge = null;
@@ -1675,7 +1769,7 @@ export function drawMatch() {
   const m = G.me, R = ctx.R, t = performance.now(), g = G.guns[G.slot], w = current();
   const ads = G.ads;
   const zoom = 1 + (w.zoom ? (w.zoom - 1) * ads : 0);
-  const base = Math.tan(40 * Math.PI / 180) * (R.aspect < 1 ? 1.25 : 1) * (m.sprinting || m.dash > 0 ? 1.07 : 1);
+  const base = Math.tan(40 * Math.PI / 180) * ctx.settings.fov * (R.aspect < 1 ? 1.25 : 1) * (m.slide > 0 ? 1.1 : m.sprinting || m.dash > 0 ? 1.07 : 1);
   const tanHalf = base / zoom;
   const bobY = m.alive && m.ground ? Math.sin(G.bob) * .035 * (1 - ads) : 0;
   // 라운드 중에 쓰러지면 살아 있는 사람의 시점으로 지켜봅니다
@@ -1802,6 +1896,7 @@ function drawHud(vp, eye, tanHalf, scoped, watch) {
   cross.style.setProperty('--gap', `${w.melee ? 3 : clamp(spreadNow() / tanHalf * innerHeight / 2 + 3, 3, 90)}px`);
   cross.classList.toggle('dot', w.melee || G.ads > .7);
   cross.classList.toggle('on', !!G.assistNear);
+  cross.style.setProperty('--cross', ctx.settings.cross);
   $('hitmark').style.opacity = G.hitTime > 0 ? 1 : 0;
   $('hitmark').classList.toggle('head', G.hitTime > .14);
 
@@ -1866,8 +1961,9 @@ function drawHud(vp, eye, tanHalf, scoped, watch) {
   // 이름표, 레이더 표시, 피해 숫자
   const late = G.mode === 'round' && match()?.phase === 'live' && match().until - (G.room ? ctx.net.now() : Date.now()) < 30000;
   const marks = [], scan = scanning() || late, from = eyeOf(m); // 막판 30초에는 위치가 드러납니다
-  const tagAt = (at, text, cls) => {
+  const tagAt = (at, text, cls, title) => {
     const tag = el('div', text, cls);
+    if (title && text) tag.prepend(el('i', title));
     tag.style.left = `${at[0]}%`;
     tag.style.top = `${at[1]}%`;
     marks.push(tag);
@@ -1876,7 +1972,7 @@ function drawHud(vp, eye, tanHalf, scoped, watch) {
     if (p.alive === false || hidden(p)) continue;
     if (mate(p.id)) { // 내 편은 벽 너머에서도 보입니다
       const at = project(vp, [p.pos[0], p.pos[1] + 2.45, p.pos[2]]);
-      if (at) tagAt(at, p.n, 'tag mate');
+      if (at) tagAt(at, p.n, 'tag mate', titleName(p.ti));
       continue;
     }
     const visible = canSee(from, chest(p)) && !smoked(from, chest(p));
@@ -1884,7 +1980,7 @@ function drawHud(vp, eye, tanHalf, scoped, watch) {
     const marked = scan || wounded;
     if (!visible && !marked) continue;
     const at = project(vp, [p.pos[0], p.pos[1] + (marked && !visible ? 1.1 : 2.45), p.pos[2]]);
-    if (at) tagAt(at, marked && !visible ? '' : p.n, marked ? 'tag scan' : G.mode === 'team' ? 'tag foe' : 'tag');
+    if (at) tagAt(at, marked && !visible ? '' : p.n, marked ? 'tag scan' : G.mode === 'team' ? 'tag foe' : 'tag', titleName(p.ti));
   }
   for (const x of G.pings) {
     const far = Math.round(Math.hypot(x.p[0] - m.pos[0], x.p[2] - m.pos[2]));
@@ -1986,7 +2082,7 @@ function drawPlayers() {
 function look(dx, dy, sens) {
   if (!G?.me.alive) return;
   const zoom = 1 + ((current().zoom || 1) - 1) * G.ads;
-  const k = sens * ctx.settings.sens / zoom * (G.assistNear ? .65 : 1);
+  const k = sens * ctx.settings.sens * (1 + (ctx.settings.adsSens - 1) * G.ads) / zoom * (G.assistNear ? .65 : 1);
   G.me.yaw -= dx * k;
   G.me.pitch = clamp(G.me.pitch - dy * k, -1.5, 1.5);
   G.sway = [clamp(G.sway[0] - dx * .00025, -.05, .05), clamp(G.sway[1] + dy * .00025, -.04, .04)];
@@ -1995,9 +2091,13 @@ function toggleCrouch() {
   const m = G.me;
   if (!m.alive || frozen()) return;
   if (m.slide > 0) { m.slide = 0; m.crouch = false; return; } // 슬라이딩 중에 누르면 바로 일어섬
-  if (!m.crouch && m.sprinting) { // 달리다가 누르면 슬라이딩. 끝나면 다시 달립니다
-    m.vx *= 1.5; m.vz *= 1.5;
-    m.slide = .55;
+  const t = performance.now();
+  if (!m.crouch && m.sprinting && t >= G.slideAt) { // 달리다가 누르면 슬라이딩. 끝나면 다시 달립니다
+    const have = Math.hypot(m.vx, m.vz) || 1;
+    const speed = Math.min(SLIDE.max, Math.max(have, 6.5) * SLIDE.boost) * (t < G.slowUntil ? WAVE.factor : 1);
+    m.vx *= speed / have; m.vz *= speed / have;
+    m.slide = SLIDE.time;
+    G.slideAt = t + (SLIDE.time + SLIDE.rest) * 1000;
     m.crouch = true;
     m.sprinting = false;
     noise(.35, .2, 900);

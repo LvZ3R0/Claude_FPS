@@ -1,5 +1,5 @@
 // 경기 결과 화면과 라운드 사이 보상
-import { DROPS } from './data.js?v=8';
+import { DROPS } from './data.js?v=9';
 
 const el = (tag, text, cls) => {
   const n = document.createElement(tag);
@@ -39,12 +39,15 @@ export function renderPicks(box, offer, chosen, images, onPick) {
 }
 
 // 한 번 만들고, 돌려주는 함수로 안내 문구와 버튼만 갱신합니다
-export function renderResult(box, { title, reward, rows, rounds }, { onRematch, onLeave, onRoom }) {
+export function renderResult(box, { title, reward, rows, rounds, mine }, { onRematch, onLeave, onRoom }) {
   const table = el('table'), head = el('tr');
   head.append(...['닉네임', ...(rounds ? ['승점'] : []), '처치', '사망', '준 피해'].map(t => el('th', t)));
-  table.append(head, ...rows.map(s => {
+  table.append(head, ...rows.map((s, i) => {
     const tr = el('tr', null, s.mine ? 'me' : s.mate ? 'mate' : '');
-    tr.append(el('td', s.n), ...(rounds ? [el('td', s.w)] : []), el('td', s.k), el('td', s.d), el('td', s.dmg));
+    const who = el('td', s.n);
+    if (s.title) who.append(el('small', s.title, 'title'));
+    if (i === 0 && s.k > 0) who.append(el('small', 'MVP', 'mvp'));
+    tr.append(who, ...(rounds ? [el('td', s.w)] : []), el('td', s.k), el('td', s.d), el('td', s.dmg));
     return tr;
   }));
   const note = el('p', '', 'note');
@@ -59,7 +62,7 @@ export function renderResult(box, { title, reward, rows, rounds }, { onRematch, 
     buttons.append(back);
   }
   buttons.append(leave);
-  box.replaceChildren(el('h2', title), el('p', reward, 'reward'), table, note, buttons);
+  box.replaceChildren(el('h2', title), el('p', reward, 'reward'), table, el('p', mine, 'myStats'), note, buttons);
   return ({ text, voted, able }) => {
     if (note.textContent !== text) note.textContent = text;
     const label = voted ? '기다리는 중' : '리매치';

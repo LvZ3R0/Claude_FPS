@@ -3,8 +3,9 @@
 //  - 온라인 대전: PeerJS 를 이용한 브라우저끼리의 직접 연결(P2P)
 //    방에 먼저 들어온 사람이 '방장'이 되어 다른 사람들의 정보를 전달합니다.
 
-import { START_COINS, ITEMS, CLASSES, MAPS, BOT_LEVELS } from './data.js?v=8';
-import { openVault } from './vault.js?v=8';
+import { START_COINS, ITEMS, CLASSES, MAPS, BOT_LEVELS } from './data.js?v=9';
+import { openVault } from './vault.js?v=9';
+import { cleanStats, earnedTitles } from './feats.js?v=9';
 
 const PEERJS_URL = 'https://unpkg.com/peerjs@1.5.5/dist/peerjs.min.js';
 export const PREFIX = 'blockarena-lvz3r0-v7-'; // 다른 PeerJS 프로그램과 방 이름이 겹치지 않게
@@ -68,6 +69,11 @@ function normalize(p) {
   }
   p.chats = chats;
   if (!Object.hasOwn(CLASSES, p.load.cls)) p.load.cls = 'acrobat';
+  // 도전 과제 기록. 기록이 생기기 전부터 하던 계정은 처치·승리·경기 수를 이어받습니다
+  const fresh = !p.stats;
+  p.stats = cleanStats(p.stats);
+  if (fresh) for (const k of ['kills', 'wins', 'matches']) p.stats[k] = count(p[k]);
+  if (!earnedTitles(p.stats).includes(p.title)) p.title = '';
   if (p.daily && !(typeof p.daily.day === 'string' && p.daily.prog && Array.isArray(p.daily.done))) delete p.daily;
   for (const slot of ['primary', 'secondary', 'melee', 'util'])
     if (!p.owned.includes(p.load[slot]) || ITEMS[p.load[slot]].slot !== slot) p.load[slot] = DEFAULT_LOAD[slot];
@@ -93,7 +99,7 @@ function cleanState(s) {
   if (!s || ![s.x, s.y, s.z, s.ry].every(Number.isFinite)) return null;
   return {
     n: String(s.n).slice(0, 12), x: s.x, y: s.y, z: s.z, ry: s.ry, al: !!s.al, fc: String(s.fc ?? '').slice(0, 8),
-    lb: !!s.lb, rd: !!s.rd, ai: !!s.ai, rg: !!s.rg,
+    lb: !!s.lb, rd: !!s.rd, ai: !!s.ai, rg: !!s.rg, ti: String(s.ti ?? '').slice(0, 12),
     g: Array.isArray(s.g) ? [!!s.g[0], !!s.g[1]] : [false, false], pr: !!s.pr,
     w: String(s.w).slice(0, 10), c: String(s.c).slice(0, 10), cr: !!s.cr, sh: !!s.sh, st: !!s.st, hp: count(s.hp), k: count(s.k), d: count(s.d), dm: Math.min(99999, count(s.dm)), r: Number(s.r),
     p: Array.isArray(s.p) ? s.p.slice(0, 3).map(count) : [0, 0, 0],
@@ -451,7 +457,7 @@ class Backend {
     const profile = blankProfile(p.nick.slice(0, 12));
     if (signed) { // 도장이 없는 예전 코드는 전적과 코인을 가져오지 않습니다
       for (const k of ['xp', 'kills', 'deaths', 'matches', 'wins']) profile[k] = count(p[k]);
-      Object.assign(profile, { coins: p.coins, owned: p.owned, load: p.load, buddies: p.buddies, unfriended: p.unfriended, identity: p.identity, daily: p.daily, unlock: p.unlock });
+      Object.assign(profile, { coins: p.coins, owned: p.owned, load: p.load, buddies: p.buddies, unfriended: p.unfriended, identity: p.identity, daily: p.daily, unlock: p.unlock, stats: p.stats, title: p.title });
     }
     this.accounts()[id] = { uid: a.uid.slice(0, 20), salt: a.salt, hash: a.hash, profile: normalize(profile) };
     await this.vault.setKey(id, key);

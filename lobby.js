@@ -1,7 +1,8 @@
 // 대기방: 자리·팀·AI·맵을 정하고 함께 출발합니다. 설정은 방장이 정하고 모두에게 알려 줍니다
-import { ITEMS, CLASSES, MAPS, BOT_LEVELS } from './data.js?v=8';
-import { MAX_PLAYERS, cleanSetup } from './net.js?v=8';
-import { cleanText } from './chat.js?v=8';
+import { ITEMS, CLASSES, MAPS, BOT_LEVELS } from './data.js?v=9';
+import { titleName } from './feats.js?v=9';
+import { MAX_PLAYERS, cleanSetup } from './net.js?v=9';
+import { cleanText } from './chat.js?v=9';
 
 const $ = id => document.getElementById(id);
 const el = (tag, text, cls) => {
@@ -22,9 +23,9 @@ export function createLobby({ net, user, store, onStart, onLeave, friends, invit
   const uid = () => user().uid;
   const hosting = () => !room || room.isHost;
   const people = () => {
-    const me = { id: uid(), n: user().profile.nick, cls: user().profile.load.cls, me: true, ready, away: false };
+    const me = { id: uid(), n: user().profile.nick, cls: user().profile.load.cls, ti: user().profile.title, me: true, ready, away: false };
     if (!room) return [me];
-    const others = [...room.players()].filter(([, s]) => !s.ai).map(([id, s]) => ({ id, n: s.n, cls: s.c, ready: s.rd, away: !s.lb }));
+    const others = [...room.players()].filter(([, s]) => !s.ai).map(([id, s]) => ({ id, n: s.n, cls: s.c, ti: s.ti, ready: s.rd, away: !s.lb }));
     return [me, ...others].sort((a, b) => (a.id === setup.host ? -1 : b.id === setup.host ? 1 : a.id < b.id ? -1 : 1));
   };
   const everyone = () => [...people(), ...setup.bots];
@@ -117,6 +118,7 @@ export function createLobby({ net, user, store, onStart, onLeave, friends, invit
     const bot = p.id.startsWith('bot'), team = setup.teams[p.id] ?? 0;
     const name = el('span', null, 'who2');
     name.append(el('b', bot ? `AI ${+p.id.slice(3) + 1}` : p.n), el('small', `${CLASSES[p.cls]?.name ?? ''}${bot ? `  ${BOT_LEVELS[p.level].name}` : ''}`));
+    if (titleName(p.ti)) name.append(el('small', titleName(p.ti), 'title'));
     if (p.me) row.classList.add('me');
     row.append(name);
     if (setup.mode === 'team') {
@@ -205,7 +207,7 @@ export function createLobby({ net, user, store, onStart, onLeave, friends, invit
     if (!room || !open) return;
     lastSent = performance.now();
     const p = user().profile;
-    room.send({ n: p.nick, x: 0, y: 0, z: 0, ry: 0, al: false, lb: true, rd: ready, c: p.load.cls, w: p.load.primary, fc: p.identity?.code ?? '', k: 0, d: 0, dm: 0, hp: 0, r: 0 });
+    room.send({ n: p.nick, x: 0, y: 0, z: 0, ry: 0, al: false, lb: true, rd: ready, c: p.load.cls, w: p.load.primary, ti: p.title ?? '', fc: p.identity?.code ?? '', k: 0, d: 0, dm: 0, hp: 0, r: 0 });
   }
   function onEvent(e) {
     if (!open || !e?.from) return;

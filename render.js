@@ -1,5 +1,5 @@
 // 3D 그리기 (WebGL). 지도·캐릭터·무기를 모두 작은 상자를 쌓아 만듭니다.
-import { MAPS, HALF, CLASSES, ITEMS, DROPS } from './data.js?v=8';
+import { MAPS, HALF, CLASSES, ITEMS, DROPS } from './data.js?v=9';
 
 // ── 4x4 행렬 (열 우선) ──
 export function mul(...ms) {

@@ -1,14 +1,15 @@
 // 시작점: 로그인, 로비, 상점, 클래스, 설정, 그리고 화면 보호(확대·새로고침 방지)
-import { ITEMS, CLASSES, SLOTS, levelOf, xpFor } from './data.js?v=8';
-import { createRenderer } from './render.js?v=8';
-import { createBackend } from './net.js?v=8';
-import { createSocial, newIdentity } from './social.js?v=8';
-import { createFriends } from './friends.js?v=8';
-import { createLobby } from './lobby.js?v=8';
-import { ICONS } from './icons.js?v=8';
-import { initMatch, startMatch, leaveMatch, leaveRoomNow, notice, updateMatch, drawMatch, openMenu, running, unlockAudio, isTouch, debug } from './match.js?v=8';
-import { MISSIONS, today, daily, dailyKeys } from './missions.js?v=8';
-import { applyLayout, openEditor } from './layout.js?v=8';
+import { ITEMS, CLASSES, SLOTS, levelOf, xpFor } from './data.js?v=9';
+import { CHALLENGES, TIER_COINS, titleName, earnedTitles, tierOf, valueOf } from './feats.js?v=9';
+import { createRenderer } from './render.js?v=9';
+import { createBackend } from './net.js?v=9';
+import { createSocial, newIdentity } from './social.js?v=9';
+import { createFriends } from './friends.js?v=9';
+import { createLobby } from './lobby.js?v=9';
+import { ICONS } from './icons.js?v=9';
+import { initMatch, startMatch, leaveMatch, leaveRoomNow, notice, updateMatch, drawMatch, openMenu, running, unlockAudio, isTouch, debug } from './match.js?v=9';
+import { MISSIONS, today, daily, dailyKeys } from './missions.js?v=9';
+import { applyLayout, openEditor } from './layout.js?v=9';
 
 const $ = id => document.getElementById(id);
 const el = (tag, text, cls) => {
@@ -27,7 +28,7 @@ const store = {
 document.body.classList.toggle('touch', isTouch);
 for (const node of document.querySelectorAll('[data-icon]')) node.innerHTML = ICONS[node.dataset.icon];
 
-const settings = { sens: 1, volume: .7, assist: true, autofire: false, ...store.get('fps.settings', {}) };
+const settings = { sens: 1, volume: .7, assist: true, autofire: false, autorun: false, fov: 1, adsSens: 1, cross: '#ffffff', ...store.get('fps.settings', {}) };
 const net = createBackend();
 let R, images, me = null, shopSlot = 'primary', entering = false;
 const MODES = { dm: '데스매치', round: '5점 내기', team: '팀전' };
@@ -40,6 +41,7 @@ function renderLobby() {
   if (!me) return;
   const p = me.profile, lv = levelOf(p.xp);
   $('pName').textContent = p.nick;
+  if (titleName(p.title)) $('pName').prepend(el('small', titleName(p.title), 'title'));
   $('pLevel').textContent = `Lv.${lv}`;
   $('pCoins').textContent = p.coins.toLocaleString();
   $('pBar').style.width = `${100 * (p.xp - xpFor(lv)) / (xpFor(lv + 1) - xpFor(lv))}%`;
@@ -54,6 +56,7 @@ function renderLobby() {
   renderMissions();
   renderShop();
   renderClasses();
+  renderFeats();
   friends.badge();
   $('myCode').textContent = social.code || p.identity?.code || '만드는 중';
 }
@@ -249,10 +252,42 @@ async function renderRanks() {
   }));
 }
 
+// 전적, 칭호, 도전 과제
+function renderFeats() {
+  const p = me.profile, s = p.stats, pct = (a, b) => (b ? `${Math.round(100 * a / b)}%` : '-');
+  $('stats').replaceChildren(...[
+    ['처치 / 사망', `${p.kills} / ${p.deaths}`], ['K/D', p.deaths ? (p.kills / p.deaths).toFixed(2) : String(p.kills)],
+    ['명중률', pct(s.hits, s.shots)], ['헤드샷 처치', pct(s.heads, s.kills)], ['최고 연속', s.top], ['승리 / 경기', `${p.wins} / ${p.matches}`],
+  ].map(([k, v]) => {
+    const box = el('div');
+    box.append(el('small', k), el('b', v));
+    return box;
+  }));
+  const titles = ['', ...earnedTitles(s)];
+  $('titles').replaceChildren(...titles.map(id => {
+    const b = el('button', titleName(id) || '없음', id === p.title ? 'on' : '');
+    b.onclick = () => net.update(x => { x.title = id; });
+    return b;
+  }));
+  $('titleHint').textContent = titles.length > 1 ? '' : '도전 과제를 채우면 칭호가 생깁니다.';
+  $('feats').replaceChildren(...Object.entries(CHALLENGES).map(([key, c]) => {
+    const tier = tierOf(s, key), done = tier >= c.goals.length, goal = c.goals[Math.min(tier, c.goals.length - 1)];
+    const have = Math.min(goal, Math.floor(valueOf(s, key)));
+    const row = el('div', null, done ? 'feat done' : 'feat');
+    const bar = el('div', null, 'bar'), fill = el('i');
+    fill.style.width = `${100 * have / goal}%`;
+    bar.append(fill);
+    const next = done ? '모두 달성' : `보상 ${TIER_COINS[tier]} 코인${c.titles[tier] ? `, 칭호 '${c.titles[tier]}'` : ''}`;
+    row.append(el('b', `${c.name}  ${'★'.repeat(tier)}${'☆'.repeat(c.goals.length - tier)}`), el('span', `${have.toLocaleString()} / ${goal.toLocaleString()}`), bar, el('small', next));
+    return row;
+  }));
+}
+
 function openTab(name) {
   for (const b of $('tabs').children) b.classList.toggle('on', b.dataset.tab === name);
   for (const page of document.querySelectorAll('[data-page]')) page.hidden = page.dataset.page !== name;
   if (name === 'rooms') renderRooms();
+  if (name === 'feats' && me) renderFeats();
   if (name === 'friends') { friends.render(); renderRanks(); }
 }
 
@@ -463,7 +498,13 @@ function bindMenus() {
     store.set('fps.settings', settings);
     $('sensOut').textContent = settings.sens.toFixed(1);
     $('sens').value = $('sens2').value = settings.sens;
+    $('autorun').checked = $('autorun2').checked = !!settings.autorun;
   };
+  for (const id of ['autorun', 'autorun2']) $(id).onchange = e => { settings.autorun = e.target.checked; save(); };
+  for (const key of ['fov', 'adsSens', 'cross']) {
+    $(key).value = settings[key];
+    $(key).oninput = e => { settings[key] = key === 'cross' ? e.target.value : +e.target.value; save(); };
+  }
   for (const id of ['sens', 'sens2']) $(id).oninput = e => { settings.sens = +e.target.value; save(); };
   $('volume').value = settings.volume;
   $('volume').oninput = e => { settings.volume = +e.target.value; save(); };

@@ -15,7 +15,7 @@
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" href="icon-180.png">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&display=swap">
-<link rel="stylesheet" href="style.css?v=8">
+<link rel="stylesheet" href="style.css?v=9">
 <title>BLOCK ARENA</title>
 </head>
 <body>
@@ -54,6 +54,7 @@
       <button data-tab="rooms">방 찾기</button>
       <button data-tab="shop">상점</button>
       <button data-tab="class">클래스</button>
+      <button data-tab="feats">도전</button>
       <button data-tab="friends">친구<i id="friendBadge" hidden></i></button>
       <button data-tab="set">설정</button>
     </nav>
@@ -82,6 +83,15 @@
         <div id="shopList" class="cards"></div>
       </div>
       <div data-page="class" hidden><div id="classList" class="cards"></div></div>
+      <div data-page="feats" hidden>
+        <div id="stats"></div>
+        <h2>칭호</h2>
+        <div class="chips" id="titles"></div>
+        <p class="note" id="titleHint"></p>
+        <h2>도전 과제</h2>
+        <div id="feats" class="list"></div>
+        <p class="note">AI를 상대로 하거나 혼자 할 때의 기록은 절반으로 쌓입니다.</p>
+      </div>
       <div data-page="friends" hidden>
         <div class="entry mycode"><div><small>내 친구 코드</small><b id="myCode"></b></div><button id="copyCode">복사</button></div>
         <div class="row">
@@ -104,14 +114,18 @@
       </div>
       <div data-page="set" hidden>
         <label>시점 감도 <b id="sensOut"></b><input type="range" id="sens" min="0.3" max="2.5" step="0.1"></label>
+        <label>조준할 때 감도<input type="range" id="adsSens" min="0.4" max="1.6" step="0.1"></label>
+        <label>시야각 (오른쪽일수록 넓게)<input type="range" id="fov" min="0.85" max="1.25" step="0.05"></label>
+        <label>조준점 색<select id="cross"><option value="#ffffff">흰색</option><option value="#3dff7a">초록</option><option value="#38e8ff">하늘</option><option value="#ffe14a">노랑</option><option value="#ff6ad5">분홍</option></select></label>
         <label>효과음 크기<input type="range" id="volume" min="0" max="1" step="0.1"></label>
+        <label class="check"><input type="checkbox" id="autorun"> 자동 달리기 (앞으로 가면 저절로 달림. PC는 Shift로 걷기)</label>
         <label class="check"><input type="checkbox" id="assist"> 조준 보조 (터치)</label>
         <label class="check"><input type="checkbox" id="autofire"> 적을 조준하면 자동 발사 (터치)</label>
         <button id="layoutBtn" hidden>버튼 위치와 크기 바꾸기</button>
         <button id="backup">계정 백업 코드 복사</button>
         <button id="logout">로그아웃</button>
-        <p class="note">PC: WASD 이동, Shift 달리기, C 앉기·슬라이딩, Space 점프, 좌클릭 공격, 우클릭 조준, R 장전, 1·2·3·휠 무기, 4·5·6 아이템 칸 사용, F 줍기·빠른 근접, G 마지막 아이템 사용, X 아이템 칸 바꾸기, V 위치 찍기, Enter 채팅, E 어빌리티, Tab 점수판, Esc 메뉴</p>
-        <p class="note">터치: 왼쪽을 끌어 이동 (위로 길게 밀면 달리기), 오른쪽을 끌어 조준. 달리는 중에 앉으면 슬라이딩합니다.</p>
+        <p class="note">PC: WASD 이동, Shift 달리기(자동 달리기를 켜면 Shift는 걷기), C 앉기·슬라이딩, Space 점프, 좌클릭 공격, 우클릭 조준, R 장전, 1·2·3·휠 무기, 4·5·6 아이템 칸 사용, F 줍기·빠른 근접, G 마지막 아이템 사용, X 아이템 칸 바꾸기, V 위치 찍기, Enter 채팅, E 어빌리티, Tab 점수판, Esc 메뉴</p>
+        <p class="note">터치: 왼쪽을 끌어 이동 (위로 길게 밀면 달리기, 자동 달리기를 켜면 앞으로 밀기만 해도 달리기), 오른쪽을 끌어 조준. 달리는 중에 앉으면 슬라이딩합니다.</p>
       </div>
     </div>
   </section>
@@ -208,6 +222,7 @@
   <h2>메뉴</h2>
   <button class="go" id="resume">계속하기</button>
   <label>시점 감도<input type="range" id="sens2" min="0.3" max="2.5" step="0.1"></label>
+  <label class="check"><input type="checkbox" id="autorun2"> 자동 달리기</label>
   <button id="layoutBtn2" hidden>버튼 위치와 크기 바꾸기</button>
   <div id="pausePlayers"></div>
   <button id="leave">로비로 나가기</button>
@@ -242,6 +257,6 @@
   <button id="stayPortrait">세로로 계속하기</button>
 </div>
 
-<script type="module" src="app.js?v=8"></script>
+<script type="module" src="app.js?v=9"></script>
 </body>
 </html>

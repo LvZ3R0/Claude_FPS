@@ -164,11 +164,29 @@ select { width: 100%; min-width: 0; font: 16px system-ui; color: var(--paper); b
   .pages { padding: 8px; }
   [data-page] { gap: 7px; }
   button.big { font-size: 23px; padding: 9px; }
-  #tabs button { padding: 6px 2px; font-size: 15px; }
+  #tabs button { padding: 6px 1px; font-size: 14px; }
   #loadout img { height: 30px; }
   .brand h1 { font-size: 40px; } .brand [data-icon] { width: 60px; height: 60px; }
   .authBox form { gap: 7px; }
 }
+
+/* 전적·칭호·도전 과제 */
+small.title { color: var(--amber); font-size: 11px; font-weight: 700; margin-right: 6px; }
+td small.title, td small.mvp { margin: 0 0 0 6px; }
+small.mvp { background: var(--amber); color: #231a00; padding: 0 4px; font-size: 10px; font-weight: 800; }
+.myStats { font-size: 13px; color: var(--mute); white-space: pre-wrap; text-align: center; }
+.tag i { display: block; font-style: normal; font-size: 10px; color: var(--amber); }
+#stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+#stats div { background: #10132a; border: 1px solid var(--line); padding: 6px 8px; display: grid; }
+#stats small { color: var(--mute); font-size: 11px; }
+#stats b { font: 400 19px var(--display); }
+#titles { flex-wrap: wrap; }
+#titles button { flex: none; }
+.feat { display: grid; grid-template-columns: 1fr auto; gap: 3px 8px; background: #10132a; border: 1px solid var(--line); padding: 7px 10px; }
+.feat span { font-size: 13px; color: var(--mute); }
+.feat .bar { grid-column: 1 / -1; }
+.feat small { grid-column: 1 / -1; font-size: 11px; color: var(--mute); }
+.feat.done b { color: var(--amber); }
 
 /* 게임 화면 */
 #hud { position: fixed; inset: 0; z-index: 2; pointer-events: none; text-shadow: 0 1px 3px #000c; overflow: hidden; }
@@ -184,7 +202,7 @@ select { width: 100%; min-width: 0; font: 16px system-ui; color: var(--paper); b
 #scope::before { left: 50%; top: 0; bottom: 0; width: 1px; }
 #scope::after { top: 50%; left: 0; right: 0; height: 1px; }
 #cross { left: 50%; top: 50%; --gap: 6px; }
-#cross i { position: absolute; background: #fff; box-shadow: 0 0 2px #000; }
+#cross i { position: absolute; background: var(--cross, #fff); box-shadow: 0 0 2px #000; }
 #cross i:nth-child(-n+2) { width: 2px; height: 9px; left: -1px; }
 #cross i:nth-child(n+3) { height: 2px; width: 9px; top: -1px; }
 #cross i:nth-child(1) { bottom: var(--gap); } #cross i:nth-child(2) { top: var(--gap); }

@@ -42,6 +42,10 @@ export const MINE = { radius: 2.4, arm: 1000, limit: 2, max: 90 };
 export const WALL = { time: 8, width: 3.2, height: 2.2, thick: .35, ahead: 1.6 };
 export const WAVE = { radius: 7, dmg: 25, push: 17, slow: 2000, factor: .55 };
 export const HOOK = { reach: 28, speed: 24, time: .9 };
+// 슬라이딩: time = 지속(초), drag = 줄어드는 빠르기(작을수록 멀리), boost = 시작할 때 속도 배율, max = 최고 속도, rest = 끝난 뒤 다시 쓰기까지(초)
+export const SLIDE = { time: 1, drag: .85, boost: 1.5, max: 14, rest: .5 };
+// 관성: accel = 땅에서 속도가 붙는 빠르기, brake = 손을 뗐을 때 멈추는 빠르기 (작을수록 더 미끄러짐), air = 공중에서 방향을 바꾸는 힘
+export const MOVE = { accel: 8.5, brake: 7, air: 2.5, airMax: 14 };
 export const REWIND = 3500; // 시간술사가 되돌아가는 시간 (ms)
 
 // 광전사가 덜 받는 총알·폭발 피해. 광폭화 중 35%, 근접 무기를 들고 있으면 20%
@@ -193,4 +197,4 @@ export const mapOf = id => MAPS[Object.hasOwn(MAPS, id) ? id : 'yard'];
 export const ZONE = { from: 35, to: 70, half: 9, dps: 8 };
 // 개발자 도구 콘솔에서 수치를 바꾸지 못하게 얼립니다
 const freeze = o => { if (o && typeof o === 'object') { Object.values(o).forEach(freeze); Object.freeze(o); } return o; };
-[SLOTS, ITEMS, CLASSES, DROPS, LOOT_TABLE, MAPS, ZONE, SHARD, STEALTH, FIRE, MINE, WALL, WAVE, HOOK, BOT_LEVELS].forEach(freeze);
+[SLOTS, ITEMS, CLASSES, DROPS, LOOT_TABLE, MAPS, ZONE, SHARD, STEALTH, FIRE, MINE, WALL, WAVE, HOOK, BOT_LEVELS, SLIDE, MOVE].forEach(freeze);
