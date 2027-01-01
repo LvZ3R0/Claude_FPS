@@ -1,15 +1,15 @@
 // 경기 진행: 이동, 사격, 근접, 아이템, 어빌리티, 봇, 화면 표시, 조작
-import { STEALTH, SHARD, PRACTICE, streakBonus, ITEMS, CLASSES, DROPS, HALF, ZONE, SHIELD_MS, REFLECT, FIRE, MINE, WALL, WAVE, HOOK, REWIND, BOT_LEVELS, SLIDE, MOVE, armorOf, mapOf } from './data.js?v=10';
-import { progress, titleName } from './feats.js?v=10';
-import { createReferee, sideOf, isBot, WIN_SCORE, ROUND_LIMIT } from './world.js?v=10';
-import { newGear, cycle, canTake, equip, spend, spoils, absorb, BAG_SIZE } from './inventory.js?v=10';
-import { makeOffer, renderPicks, renderResult } from './results.js?v=10';
-import { advance, unlock } from './missions.js?v=10';
-import { applyLayout, closeEditor } from './layout.js?v=10';
-import { createGuard } from './guard.js?v=10';
-import { createChat, cleanText } from './chat.js?v=10';
-import { mul, T, RX, RY } from './render.js?v=10';
-import { ICONS } from './icons.js?v=10';
+import { STEALTH, SHARD, streakBonus, ITEMS, CLASSES, DROPS, HALF, ZONE, SHIELD_MS, REFLECT, FIRE, MINE, WALL, WAVE, HOOK, REWIND, BOT_LEVELS, SLIDE, MOVE, armorOf, mapOf } from './data.js?v=11';
+import { progress, titleName } from './feats.js?v=11';
+import { createReferee, sideOf, isBot, WIN_SCORE, ROUND_LIMIT } from './world.js?v=11';
+import { newGear, cycle, canTake, equip, spend, spoils, absorb, BAG_SIZE } from './inventory.js?v=11';
+import { makeOffer, renderPicks, renderResult } from './results.js?v=11';
+import { advance, unlock } from './missions.js?v=11';
+import { applyLayout, closeEditor } from './layout.js?v=11';
+import { createGuard } from './guard.js?v=11';
+import { createChat, cleanText } from './chat.js?v=11';
+import { mul, T, RX, RY } from './render.js?v=11';
+import { ICONS } from './icons.js?v=11';
 
 const $ = id => document.getElementById(id);
 const el = (tag, text, cls) => {
@@ -393,8 +393,9 @@ function requestTake(item) {
   } else G.room?.emit({ type: 'take', iid: item.id });
 }
 const SLOT_ORDER = ['primary', 'secondary', 'melee'];
-// AI 를 상대로 한 것과, 사람이 나 혼자일 때 얻는 것은 PRACTICE 비율로 셉니다
-const rate = victim => (G.room && humans() > 1 && !(victim && isBot(victim)) ? 1 : PRACTICE);
+// AI 를 상대로 한 것과, 사람이 나 혼자일 때 얻는 것은 AI 난이도에 따라 셉니다 (AI 가 아예 없으면 가장 낮은 비율)
+const aiLevel = () => BOT_LEVELS[everyone().some(p => isBot(p.id)) ? G.setup.level : 'easy'] ?? BOT_LEVELS.normal;
+const rate = victim => (G.room && humans() > 1 && !(victim && isBot(victim)) ? 1 : aiLevel().reward);
 // 조건형 무기: 기록이 계정에 쌓이고, 채우면 해금됩니다
 const wantShard = () => G.matchShards < SHARD.perMatch && !ctx.user().profile.owned.includes('railgun');
 function record(stat, n) {
@@ -484,8 +485,8 @@ function openChat() {
 }
 
 // ═════════════ 일일 미션 ═════════════
-function tally(kind, n) { G.todo[kind] = (G.todo[kind] || 0) + n * rate(); }
-// 도전 과제 기록. AI 상대로 한 것은 PRACTICE 비율
+function tally(kind, n, victim) { G.todo[kind] = (G.todo[kind] || 0) + n * rate(victim); }
+// 도전 과제 기록. AI 상대로 한 것은 난이도 비율
 function feat(key, n = 1, victim) { G.feats[key] = (G.feats[key] || 0) + n * rate(victim); }
 function flushFeats() {
   if (!Object.keys(G.feats).length) return;
@@ -1469,7 +1470,7 @@ function finishGame(x) {
   $('banner').textContent = '';
   openOverlay();
   const mine = [`명중률 ${G.shots ? `${Math.round(100 * G.hits / G.shots)}%` : '-'}`, `헤드샷 처치 ${G.heads}`, `최고 연속 ${G.best}`].join('     ');
-  G.showResult = renderResult($('result'), { title, rows, mine, rounds: rounds(), reward: (xp ? `+${xp} 경험치   +${coins} 코인${r < 1 ? `  (AI 상대는 ${PRACTICE * 100}%)` : ''}` : '이번 경기는 보상이 없습니다') + G.opened.map(id => `   ${ITEMS[id].name} 해금!`).join('') + G.titlesWon.map(t => `   칭호 '${t}' 획득!`).join('') },
+  G.showResult = renderResult($('result'), { title, rows, mine, rounds: rounds(), reward: (xp ? `+${xp} 경험치   +${coins} 코인${r < 1 ? `  (AI ${aiLevel().name}: ${r * 100}%)` : ''}` : '이번 경기는 보상이 없습니다') + G.opened.map(id => `   ${ITEMS[id].name} 해금!`).join('') + G.titlesWon.map(t => `   칭호 '${t}' 획득!`).join('') },
     { onRematch: vote, onLeave: () => leaveMatch(), onRoom: !G.room || G.room.isHost ? toRoom : null });
   show('pause', false);
   show('result', true);

@@ -1,8 +1,8 @@
 // 대기방: 자리·팀·AI·맵을 정하고 함께 출발합니다. 설정은 방장이 정하고 모두에게 알려 줍니다
-import { ITEMS, CLASSES, MAPS, BOT_LEVELS } from './data.js?v=10';
-import { titleName } from './feats.js?v=10';
-import { MAX_PLAYERS, cleanSetup } from './net.js?v=10';
-import { cleanText } from './chat.js?v=10';
+import { ITEMS, CLASSES, MAPS, BOT_LEVELS } from './data.js?v=11';
+import { titleName } from './feats.js?v=11';
+import { MAX_PLAYERS, cleanSetup } from './net.js?v=11';
+import { cleanText } from './chat.js?v=11';
 
 const $ = id => document.getElementById(id);
 const el = (tag, text, cls) => {
@@ -172,7 +172,7 @@ export function createLobby({ net, user, store, onStart, onLeave, friends, invit
     const settings = [
       chips('방식', setup.max === 2 ? { round: MODES.round } : MODES, setup.mode, id => { setup.mode = id; changed(); }, locked),
       chips('맵', Object.fromEntries(Object.entries(MAPS).map(([id, m]) => [id, m.name])), setup.map, id => { setup.map = id; changed(); }, locked),
-      chips('AI', Object.fromEntries(Object.entries(BOT_LEVELS).map(([id, l]) => [id, l.name])), setup.level, id => { setup.level = id; for (const b of setup.bots) b.level = id; changed(); }, locked),
+      chips('AI', Object.fromEntries(Object.entries(BOT_LEVELS).map(([id, l]) => [id, `${l.name} ${l.reward * 100}%`])), setup.level, id => { setup.level = id; for (const b of setup.bots) b.level = id; changed(); }, locked),
     ];
     if (!locked) {
       const row = el('div', null, 'row'), add = el('button', '빈자리 AI로 채우기'), clear = el('button', 'AI 모두 빼기');

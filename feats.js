@@ -1,5 +1,5 @@
 // 도전 과제, 칭호, 전적 기록. 목표와 보상을 바꾸고 싶으면 여기를 고치면 됩니다
-import { CLASSES } from './data.js?v=10';
+import { CLASSES } from './data.js?v=11';
 
 // goals = 단계별 목표, titles = 그 단계를 채우면 얻는 칭호 (null = 코인만)
 // best = 쌓는 것이 아니라 가장 높았던 기록

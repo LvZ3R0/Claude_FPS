@@ -3,9 +3,9 @@
 //  - 온라인 대전: PeerJS 를 이용한 브라우저끼리의 직접 연결(P2P)
 //    방에 먼저 들어온 사람이 '방장'이 되어 다른 사람들의 정보를 전달합니다.
 
-import { START_COINS, ITEMS, CLASSES, MAPS, BOT_LEVELS } from './data.js?v=10';
-import { openVault } from './vault.js?v=10';
-import { cleanStats, earnedTitles } from './feats.js?v=10';
+import { START_COINS, ITEMS, CLASSES, MAPS, BOT_LEVELS } from './data.js?v=11';
+import { openVault } from './vault.js?v=11';
+import { cleanStats, earnedTitles } from './feats.js?v=11';
 
 const PEERJS_URL = 'https://unpkg.com/peerjs@1.5.5/dist/peerjs.min.js';
 export const PREFIX = 'blockarena-lvz3r0-v7-'; // 다른 PeerJS 프로그램과 방 이름이 겹치지 않게

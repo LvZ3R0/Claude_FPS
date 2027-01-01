@@ -1,6 +1,6 @@
 // 친구와 1:1 신청. 로그인해 있는 동안 '친구 코드'로 된 연결 창구를 열어 둡니다.
 // 친구 코드는 계정의 공개 열쇠에서 만들어지고, 연결할 때 서명을 확인하므로 남이 사칭할 수 없습니다.
-import { PREFIX, loadPeerJS } from './net.js?v=10';
+import { PREFIX, loadPeerJS } from './net.js?v=11';
 
 const ME = PREFIX + 'u-';
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
