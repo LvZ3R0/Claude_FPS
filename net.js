@@ -3,22 +3,40 @@
 //  - 온라인 대전: PeerJS 를 이용한 브라우저끼리의 직접 연결(P2P)
 //    방에 먼저 들어온 사람이 '방장'이 되어 다른 사람들의 정보를 전달합니다.
 
-import { START_COINS, ITEMS, CLASSES } from './data.js?v=7';
-import { openVault } from './vault.js?v=7';
+import { START_COINS, ITEMS, CLASSES, MAPS, BOT_LEVELS } from './data.js?v=8';
+import { openVault } from './vault.js?v=8';
 
 const PEERJS_URL = 'https://unpkg.com/peerjs@1.5.5/dist/peerjs.min.js';
-export const PREFIX = 'blockarena-lvz3r0-v6-'; // 다른 PeerJS 프로그램과 방 이름이 겹치지 않게
-const MAX_PLAYERS = 8;
+export const PREFIX = 'blockarena-lvz3r0-v7-'; // 다른 PeerJS 프로그램과 방 이름이 겹치지 않게
+export const MAX_PLAYERS = 8;
 // 공개 방 자리. 서버가 없으므로 정해진 자리들을 하나씩 두드려 보고 목록을 만듭니다
 export const PUBLIC_CODES = Array.from({ length: 12 }, (_, i) => 'PB' + String(i + 1).padStart(2, '0'));
-const FROM_GUEST = ['shot', 'throw', 'boom', 'kill', 'reflect', 'pad', 'chat', 'ping']; // 방장이 그대로 전달하는 것
-const FOR_HOST = ['take', 'drop', 'vote']; // 방장(심판)만 받는 것
+const FROM_GUEST = ['shot', 'throw', 'boom', 'kill', 'reflect', 'pad', 'wall', 'mine', 'wave', 'hook', 'chat', 'ping']; // 방장이 그대로 전달하는 것
+const FOR_HOST = ['take', 'drop', 'vote', 'team']; // 방장(심판)만 받는 것
 const cleanInfo = i => {
   const mode = ['round', 'team'].includes(i?.mode) ? i.mode : 'dm';
-  const limit = mode === 'team' ? 4 : MAX_PLAYERS;
-  const max = Math.min(limit, Math.max(2, Math.floor(i?.max) || limit));
+  const max = Math.min(MAX_PLAYERS, Math.max(2, Math.floor(i?.max) || MAX_PLAYERS));
   return { mode, max, name: String(i?.name ?? '').slice(0, 16), listed: !!i?.listed };
 };
+
+const idList = v => (Array.isArray(v) ? v.slice(0, 16).map(x => String(x).slice(0, 20)) : []);
+// 대기방 설정. 방장이 보낸 것도 모양을 맞춰서 씁니다
+export function cleanSetup(s) {
+  if (!s || typeof s !== 'object') return null;
+  const teams = {};
+  for (const [k, v] of Object.entries(s.teams ?? {}).slice(0, 16)) teams[String(k).slice(0, 20)] = v === 1 ? 1 : 0;
+  const bots = (Array.isArray(s.bots) ? s.bots : []).slice(0, MAX_PLAYERS - 1)
+    .filter(b => /^bot[0-9]{1,2}$/.test(b?.id) && Object.hasOwn(CLASSES, b.cls) && ITEMS[b.w]?.slot === 'primary')
+    .map(b => ({ id: b.id, cls: b.cls, w: b.w, level: Object.hasOwn(BOT_LEVELS, b.level) ? b.level : 'normal' }));
+  return {
+    state: s.state === 'play' ? 'play' : 'wait',
+    mode: ['round', 'team'].includes(s.mode) ? s.mode : 'dm',
+    map: Object.hasOwn(MAPS, s.map) ? s.map : 'yard',
+    level: Object.hasOwn(BOT_LEVELS, s.level) ? s.level : 'normal',
+    max: Math.min(MAX_PLAYERS, Math.max(2, Math.floor(s.max) || MAX_PLAYERS)),
+    bots, teams, host: String(s.host ?? '').slice(0, 20), order: idList(s.order), run: Math.max(0, Math.floor(s.run) || 0),
+  };
+}
 const STALE_MS = 8000;
 
 const readJSON = (store, key, fallback) => {
@@ -38,7 +56,17 @@ function normalize(p) {
   const earned = id => !ITEMS[id].special || p.unlock[ITEMS[id].special.stat] >= ITEMS[id].special.need || (id === 'minigun' && p.unlock.kills >= 30);
   p.owned = [...new Set([...p.owned.filter(earned), ...Object.keys(ITEMS).filter(id => ITEMS[id].special && earned(id))])];
   p.load = { ...DEFAULT_LOAD, ...p.load };
-  p.buddies = (Array.isArray(p.buddies) ? p.buddies : []).filter(b => typeof b?.code === 'string' && /^[A-Z2-9]{8}$/.test(b.code)).slice(0, 50);
+  const isCode = c => typeof c === 'string' && /^[A-Z2-9]{8}$/.test(c);
+  p.buddies = (Array.isArray(p.buddies) ? p.buddies : []).filter(b => isCode(b?.code)).slice(0, 50);
+  // 끊었다는 것을 아직 상대에게 알리지 못한 친구
+  p.unfriended = (Array.isArray(p.unfriended) ? p.unfriended : []).filter(isCode).slice(-50);
+  // 친구와 나눈 대화 (친구마다 최근 100개)
+  const chats = {};
+  for (const b of p.buddies) {
+    const list = Array.isArray(p.chats?.[b.code]) ? p.chats[b.code] : [];
+    if (list.length) chats[b.code] = list.filter(m => typeof m?.t === 'string').slice(-100);
+  }
+  p.chats = chats;
   if (!Object.hasOwn(CLASSES, p.load.cls)) p.load.cls = 'acrobat';
   if (p.daily && !(typeof p.daily.day === 'string' && p.daily.prog && Array.isArray(p.daily.done))) delete p.daily;
   for (const slot of ['primary', 'secondary', 'melee', 'util'])
@@ -65,6 +93,7 @@ function cleanState(s) {
   if (!s || ![s.x, s.y, s.z, s.ry].every(Number.isFinite)) return null;
   return {
     n: String(s.n).slice(0, 12), x: s.x, y: s.y, z: s.z, ry: s.ry, al: !!s.al, fc: String(s.fc ?? '').slice(0, 8),
+    lb: !!s.lb, rd: !!s.rd, ai: !!s.ai, rg: !!s.rg,
     g: Array.isArray(s.g) ? [!!s.g[0], !!s.g[1]] : [false, false], pr: !!s.pr,
     w: String(s.w).slice(0, 10), c: String(s.c).slice(0, 10), cr: !!s.cr, sh: !!s.sh, st: !!s.st, hp: count(s.hp), k: count(s.k), d: count(s.d), dm: Math.min(99999, count(s.dm)), r: Number(s.r),
     p: Array.isArray(s.p) ? s.p.slice(0, 3).map(count) : [0, 0, 0],
@@ -99,6 +128,7 @@ class Room {
   players_ = new Map(); // uid -> { s: 상태, at: 받은 시각 }
   conns = new Map();    // 방장일 때: uid -> 연결
   createdAt = 0;
+  setup = null;        // 대기방 설정 (방장이 정하고 모두가 받음)
   isHost = false;
   closed = false;
   busy = false;
@@ -150,6 +180,7 @@ class Room {
           this.heard = Date.now();
           this.createdAt = m.createdAt;
           this.info = cleanInfo(m.info);
+          this.setup = cleanSetup(m.setup);
           this.net.offset = m.now - Date.now(); // 방장의 시계에 맞춥니다
           this.players_.clear();
           for (const [uid, s] of m.players) this.store(uid, s);
@@ -159,7 +190,12 @@ class Room {
         this.heard = Date.now();
         if (m.type === 'state') this.store(m.uid, m.s);
         else if (m.type === 'leave') this.players_.delete(m.uid);
-        else if (m.type === 'event') this.onEventCb(m.e);
+        else if (m.type === 'event') {
+          if (m.e?.type === 'setup' && !m.e.from) { // 방장만 보낼 수 있습니다
+            this.setup = cleanSetup(m.e.setup) ?? this.setup;
+            if (m.e.info) this.info = cleanInfo(m.e.info);
+          } else this.onEventCb(m.e);
+        }
       });
       conn.on('close', () => { finish('timeout'); if (this.host === conn) this.reconnect(); });
     });
@@ -182,7 +218,7 @@ class Room {
 
   fromGuest(conn, m) {
     if (m?.type === 'info') { // 방 목록을 만드는 사람에게 알려 줍니다
-      return conn.send({ type: 'info', info: this.info, n: this.conns.size + 1, host: this.mine?.n ?? '' });
+      return conn.send({ type: 'info', info: this.info, n: this.conns.size + 1, host: this.mine?.n ?? '', playing: this.setup?.state === 'play' });
     }
     if (m?.type === 'hello') {
       const uid = String(m.uid).slice(0, 20);
@@ -197,7 +233,7 @@ class Room {
       if (old && old !== conn) old.close();
       const players = [...this.players_].map(([k, v]) => [k, v.s]);
       if (this.mine) players.push([this.uid, this.mine]);
-      return conn.send({ type: 'welcome', createdAt: this.createdAt, now: this.net.now(), info: this.info, players });
+      return conn.send({ type: 'welcome', createdAt: this.createdAt, now: this.net.now(), info: this.info, setup: this.setup, players });
     }
     if (!conn.uid || this.conns.get(conn.uid) !== conn) return;
     const t = conn.heard = Date.now();
@@ -212,6 +248,15 @@ class Room {
       else if (!FOR_HOST.includes(e.type)) return;
       this.onEventCb(e);
     }
+  }
+
+  // 방장이 AI 의 상태를 대신 보냅니다
+  sendAs(uid, state) {
+    if (this.isHost) this.broadcast({ type: 'state', uid, s: { ...state, p: [0, 0, 0] } });
+  }
+
+  dropAs(uid) {
+    if (this.isHost) this.broadcast({ type: 'leave', uid });
   }
 
   drop(conn) {
@@ -229,7 +274,7 @@ class Room {
     const s = cleanState(raw);
     if (!s || uid === this.uid) return;
     this.players_.set(uid, { s, at: Date.now() });
-    this.net.remember(uid, s);
+    if (!s.ai) this.net.remember(uid, s);
   }
 
   // 방장이 나가면 남은 사람 중 한 명이 새 방장이 됩니다
@@ -278,6 +323,9 @@ class Room {
     this.mine = { ...state, p: me ? [me.xp, me.kills, me.wins] : [0, 0, 0] };
     if (this.isHost) this.broadcast({ type: 'state', uid: this.uid, s: this.mine });
     else if (this.host?.open) this.host.send({ type: 'state', s: this.mine });
+  }
+  publish() { // 방장: 대기방 설정을 모두에게 알립니다
+    if (this.isHost && this.setup) this.broadcast({ type: 'event', e: { type: 'setup', setup: this.setup, info: this.info } });
   }
   emit(e) {
     if (this.isHost) this.broadcast({ type: 'event', e });
@@ -377,7 +425,9 @@ class Backend {
   async backupCode() {
     const key = await this.vault.getKey(this.id);
     if (!key) throw new Error('로그아웃한 뒤 다시 로그인하면 백업 코드를 만들 수 있습니다.');
-    const body = new TextEncoder().encode(JSON.stringify({ id: this.id, account: this.find(this.id) }));
+    const account = structuredClone(this.find(this.id));
+    delete account.profile.chats; // 대화는 길어서 백업 코드에 넣지 않습니다
+    const body = new TextEncoder().encode(JSON.stringify({ id: this.id, account }));
     return `v2.${b64(body)}.${b64(await crypto.subtle.sign('HMAC', key, body))}`;
   }
   async restore(code, pw) {
@@ -401,7 +451,7 @@ class Backend {
     const profile = blankProfile(p.nick.slice(0, 12));
     if (signed) { // 도장이 없는 예전 코드는 전적과 코인을 가져오지 않습니다
       for (const k of ['xp', 'kills', 'deaths', 'matches', 'wins']) profile[k] = count(p[k]);
-      Object.assign(profile, { coins: p.coins, owned: p.owned, load: p.load, buddies: p.buddies, identity: p.identity, daily: p.daily, unlock: p.unlock });
+      Object.assign(profile, { coins: p.coins, owned: p.owned, load: p.load, buddies: p.buddies, unfriended: p.unfriended, identity: p.identity, daily: p.daily, unlock: p.unlock });
     }
     this.accounts()[id] = { uid: a.uid.slice(0, 20), salt: a.salt, hash: a.hash, profile: normalize(profile) };
     await this.vault.setKey(id, key);
@@ -459,7 +509,7 @@ class Backend {
       conn.on('open', () => { sent = performance.now(); conn.send({ type: 'info' }); });
       conn.on('data', m => {
         if (m?.type === 'info' && waiting.has(code))
-          found.push({ code, ...cleanInfo(m.info), n: count(m.n), host: String(m.host).slice(0, 12), ping: Math.round(performance.now() - sent) });
+          found.push({ code, ...cleanInfo(m.info), n: count(m.n), host: String(m.host).slice(0, 12), playing: !!m.playing, ping: Math.round(performance.now() - sent) });
         finish();
       });
     })));

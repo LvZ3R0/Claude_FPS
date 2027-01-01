@@ -102,7 +102,59 @@ label.check { grid-template-columns: 22px 1fr; align-items: center; }
 input[type=range] { width: 100%; height: 30px; accent-color: var(--amber); }
 input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--amber); }
 
+/* 친구 탭의 새 메시지 표시 */
+#friendBadge { font-style: normal; background: var(--coral); color: #fff; font: 12px/16px system-ui; display: inline-block; min-width: 16px; margin-left: 3px; border-radius: 8px; vertical-align: 2px; }
+.entry button.new { background: var(--coral); color: #fff; }
+
+/* 대기방: 왼쪽은 자리, 오른쪽은 설정과 채팅 */
+#room { background: #101330e6; }
+.roomBox { margin: auto; width: min(960px, 100%); height: 100%; max-height: 620px; display: flex; flex-direction: column; gap: 6px; min-height: 0; }
+.roomHead { display: flex; align-items: baseline; gap: 12px; white-space: nowrap; overflow: hidden; }
+.roomHead h2 { font-size: 24px; color: var(--amber); }
+.roomHead span { font-size: 13px; color: var(--mute); overflow: hidden; text-overflow: ellipsis; }
+.roomCols { flex: 1; min-height: 0; overflow: hidden; display: grid; grid-template-columns: 1.05fr 1fr; grid-template-rows: minmax(0, 1fr); gap: 8px; }
+.roomCols > .panel { padding: 8px; display: flex; flex-direction: column; gap: 4px; }
+.roomCols > .panel > * { flex: none; }
+.slotRow { display: flex; align-items: center; gap: 6px; background: #10132a; border-left: 4px solid var(--line); padding: 0 4px 0 6px; min-height: 34px; }
+.slotRow.t0 { border-left-color: var(--teal); } .slotRow.t1 { border-left-color: var(--coral); }
+.slotRow.me { background: #2b2541; }
+.slotRow.empty { opacity: .55; }
+.slotRow .no { width: 14px; color: var(--mute); font-size: 12px; }
+.slotRow .who2 { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 8px; white-space: nowrap; overflow: hidden; }
+.slotRow .who2 b { overflow: hidden; text-overflow: ellipsis; }
+.slotRow small { color: var(--mute); font-size: 12px; }
+.slotRow button { padding: 5px 9px; font-size: 13px; flex: none; }
+.slotRow button.team.t0 { background: var(--teal); color: #06231f; } .slotRow button.team.t1 { background: var(--coral); color: #2a0704; }
+.slotRow .state { font-size: 12px; color: var(--mute); padding-right: 4px; } .slotRow .state.ok { color: var(--teal); }
+#roomSettings, #roomTalk { display: grid; gap: 6px; }
+#roomSettings .chips > span { width: 30px; flex: none; }
+#roomSettings button { padding: 7px 4px; font-size: 13px; }
+#roomLoad { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 4px; }
+#roomLoad label { gap: 1px; font-size: 12px; color: var(--mute); }
+select { width: 100%; min-width: 0; font: 16px system-ui; color: var(--paper); background: #10132a; border: 1px solid var(--line); border-radius: 0; padding: 4px; }
+#roomLog { height: 74px; background: #10132a; border: 1px solid var(--line); padding: 4px 8px; font-size: 13px; overflow-wrap: anywhere; }
+#roomLog .mine b { color: var(--amber); } #roomLog .sys { color: var(--mute); }
+#roomForm > input, #dmForm > input { flex: 1; } #roomForm > button, #dmForm > button { flex: 0 0 auto; }
+.roomFoot { display: flex; align-items: center; gap: 8px; }
+.roomFoot #roomWhy { flex: 1; min-width: 0; text-align: right; line-height: 1.2; }
+.roomFoot .go { min-width: 150px; }
+#invitePanel { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(340px, 92vw); max-height: 80vh; z-index: 6; }
+#invitePanel .row { align-items: center; }
+
+/* 친구 메시지 */
+#dm { position: fixed; z-index: 7; top: calc(8px + var(--st)); bottom: calc(8px + var(--sb)); left: 50%; transform: translateX(-50%); width: min(440px, 96vw); display: flex; flex-direction: column; background: #1b1f3a; }
+#dm header { display: flex; align-items: center; gap: 8px; } #dm header > div { flex: 1; min-width: 0; display: grid; }
+#dm small { color: var(--mute); font-size: 12px; } #dm small.online { color: var(--teal); }
+#dmLog { flex: 1; min-height: 0; background: #10132a; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+.bubble { align-self: flex-start; max-width: 82%; display: grid; gap: 1px; flex: none; }
+.bubble span { background: #333a68; padding: 6px 10px; border-radius: 12px 12px 12px 2px; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.bubble.mine { align-self: flex-end; justify-items: end; }
+.bubble.mine span { background: var(--amber); color: #231a00; border-radius: 12px 12px 2px 12px; }
+
 @media (orientation: portrait) {
+  .roomCols { display: flex; flex-direction: column; overflow-y: auto; touch-action: pan-y; }
+  .roomCols > .panel { flex: none; overflow: visible; overscroll-behavior: auto; }
+  .roomFoot { flex-wrap: wrap; }
   .menu { left: calc(8px + var(--sl)); right: calc(8px + var(--sr)); width: auto; top: 40%; }
   #lobby .brand { display: none; }
 }
@@ -175,6 +227,7 @@ input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--amber); }
 #ammo b { font: 400 40px var(--display); line-height: 1; }
 #ammo span { font-size: 16px; margin-left: 4px; color: var(--mute); }
 #ammo .bar { width: 120px; margin-left: auto; height: 4px; background: none; }
+#ammo .bar i.hot { background: var(--coral); }
 #slots { left: 50%; bottom: calc(8px + var(--sb)); transform: translateX(-50%); display: flex; gap: 5px; pointer-events: auto; }
 .slot { position: relative; width: 82px; height: 48px; padding: 3px; background: #171a2ecc; touch-action: none; }
 .slot.small { width: 50px; }

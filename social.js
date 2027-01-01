@@ -1,6 +1,6 @@
 // 친구와 1:1 신청. 로그인해 있는 동안 '친구 코드'로 된 연결 창구를 열어 둡니다.
 // 친구 코드는 계정의 공개 열쇠에서 만들어지고, 연결할 때 서명을 확인하므로 남이 사칭할 수 없습니다.
-import { PREFIX, loadPeerJS } from './net.js?v=7';
+import { PREFIX, loadPeerJS } from './net.js?v=8';
 
 const ME = PREFIX + 'u-';
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -38,6 +38,7 @@ export function createSocial(handle) { // handle(상대코드, 메시지) -> 답
   created = true;
   let peer = null, identity = null, sign = null, generation = 0;
   const recent = new Map(); // 같은 사람의 연달은 요청 막기
+  const GAP = { ping: 0, chat: 250, unfriend: 500 }; // 종류별 최소 간격 (ms). 나머지는 5초
 
   function incoming(conn) {
     const theirs = String(conn.peer).slice(ME.length);
@@ -52,12 +53,12 @@ export function createSocial(handle) { // handle(상대코드, 메시지) -> 답
       } else if (m?.t === 'msg' && pub && !done) {
         done = true;
         if (!await verify(pub, theirs, `${challenge}|${theirs}|${mine}`, m.sig)) return conn.close();
-        if (m.kind !== 'ping') {
-          const key = `${theirs}:${m.kind}`;
-          if (Date.now() - (recent.get(key) ?? 0) < 5000) return conn.send({ t: 'reply', reply: { ok: false } });
+        const kind = String(m.kind), gap = Object.hasOwn(GAP, kind) ? GAP[kind] : 5000, key = `${theirs}:${kind}`;
+        if (gap) {
+          if (Date.now() - (recent.get(key) ?? 0) < gap) return conn.send({ t: 'reply', reply: { ok: false, slow: true } });
           recent.set(key, Date.now());
         }
-        const reply = await handle(theirs, { kind: String(m.kind), nick: String(m.nick).slice(0, 12), room: String(m.room ?? '') });
+        const reply = await handle(theirs, { kind, nick: String(m.nick).slice(0, 12), room: String(m.room ?? '').slice(0, 8), text: String(m.text ?? '').slice(0, 200), id: String(m.id ?? '').slice(0, 24) });
         if (conn.open) conn.send({ t: 'reply', reply });
       }
     });
@@ -74,12 +75,14 @@ export function createSocial(handle) { // handle(상대코드, 메시지) -> 답
       await loadPeerJS();
       if (mine !== generation) return;
       peer = new window.Peer(ME + id.code);
+      const opened = new Promise(done => { peer.once('open', done); setTimeout(done, 8000); });
       peer.on('connection', incoming);
       peer.on('error', e => {
         // 다른 탭에서 이미 열려 있거나 연결 서버가 잠깐 끊긴 경우
         if (e.type === 'unavailable-id' && mine === generation) { peer.destroy(); setTimeout(() => { if (mine === generation) { identity = null; this.start(id).catch(() => {}); } }, 8000); }
       });
       peer.on('disconnected', () => { if (mine === generation && !peer.destroyed) peer.reconnect(); });
+      await opened; // 연결 창구가 열린 뒤에야 친구에게 말을 걸 수 있습니다
     },
     stop() {
       generation++;

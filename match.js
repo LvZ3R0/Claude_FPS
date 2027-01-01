@@ -1,14 +1,14 @@
 // 경기 진행: 이동, 사격, 근접, 아이템, 어빌리티, 봇, 화면 표시, 조작
-import { STEALTH, SHARD, PRACTICE, streakBonus, ROUND, ITEMS, CLASSES, DROPS, MAP, HALF, SPAWNS, TEAM_SPAWNS, ZONE, SHIELD_MS, REFLECT } from './data.js?v=7';
-import { createReferee, sideOf, WIN_SCORE, ROUND_LIMIT } from './world.js?v=7';
-import { newGear, cycle, canTake, equip, spend, spoils, absorb, BAG_SIZE } from './inventory.js?v=7';
-import { makeOffer, renderPicks, renderResult } from './results.js?v=7';
-import { advance, unlock } from './missions.js?v=7';
-import { applyLayout, closeEditor } from './layout.js?v=7';
-import { createGuard } from './guard.js?v=7';
-import { createChat, cleanText } from './chat.js?v=7';
-import { mul, T, RX, RY } from './render.js?v=7';
-import { ICONS } from './icons.js?v=7';
+import { STEALTH, SHARD, PRACTICE, streakBonus, ITEMS, CLASSES, DROPS, HALF, ZONE, SHIELD_MS, REFLECT, FIRE, MINE, WALL, WAVE, HOOK, REWIND, BOT_LEVELS, armorOf, mapOf } from './data.js?v=8';
+import { createReferee, sideOf, isBot, WIN_SCORE, ROUND_LIMIT } from './world.js?v=8';
+import { newGear, cycle, canTake, equip, spend, spoils, absorb, BAG_SIZE } from './inventory.js?v=8';
+import { makeOffer, renderPicks, renderResult } from './results.js?v=8';
+import { advance, unlock } from './missions.js?v=8';
+import { applyLayout, closeEditor } from './layout.js?v=8';
+import { createGuard } from './guard.js?v=8';
+import { createChat, cleanText } from './chat.js?v=8';
+import { mul, T, RX, RY } from './render.js?v=8';
+import { ICONS } from './icons.js?v=8';
 
 const $ = id => document.getElementById(id);
 const el = (tag, text, cls) => {
@@ -20,7 +20,7 @@ const el = (tag, text, cls) => {
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const show = (id, on) => { $(id).hidden = !on; };
 
-let ctx;               // { net, R, settings, images, user(), onExit(message) }
+let ctx;               // { net, R, settings, images, user(), onExit(message), onRoom(room) }
 let G = null;          // 경기 중일 때만 존재
 let chat;
 const keys = new Set();
@@ -30,7 +30,8 @@ export const running = () => !!G;
 
 // ═════════════ 충돌과 판정 ═════════════
 const RADIUS = .4, HEIGHT = 1.8;
-let SOLIDS = MAP; // 지도 + 설계자가 만든 발판
+let BASE = mapOf('yard').boxes; // 지금 맵
+let SOLIDS = BASE; // 지도 + 만든 발판과 방벽
 const overlaps = (p, b) =>
   p[0] + RADIUS > b.min[0] && p[0] - RADIUS < b.max[0] &&
   p[1] + HEIGHT > b.min[1] && p[1] < b.max[1] - 1e-4 &&
@@ -191,36 +192,35 @@ export function initMatch(context) {
   bindInput();
 }
 
-const MODE_NAMES = { dm: '데스매치', round: `${WIN_SCORE}점 내기`, team: `2:2 팀전 ${WIN_SCORE}점` };
-export function startMatch(room, options = {}) {
+const MODE_NAMES = { dm: '데스매치', round: `${WIN_SCORE}점 내기`, team: `팀전 ${WIN_SCORE}점` };
+// setup = 대기방에서 정한 것 { mode, map, level, bots, teams, order, run }
+export function startMatch(room, setup) {
   if (G) return;
   const load = ctx.user().profile.load;
-  const mode = room ? room.info.mode : MODE_NAMES[options.mode] ? options.mode : 'dm';
+  const mode = setup.mode, map = mapOf(setup.map);
+  BASE = SOLIDS = map.boxes;
   G = {
-    room, mode, ref: null, world: { loot: [], match: null }, inv: newGear(load.util), guard: createGuard(canSee, canPierce), matchShards: 0, shardId: 0, spin: 0, charge: 0, opened: [],
+    room, mode, setup, map, run: setup.run, hold: null, publishedAt: 0, ref: null, world: { loot: [], match: null }, inv: newGear(load.util), guard: createGuard(canSee, canPierce), matchShards: 0, shardId: 0, spin: 0, charge: 0, opened: [],
     aimed: new Map(), credited: new Map(), pending: new Map(), rejected: new Map(), phaseKey: '', speedUntil: 0, overlay: false, pick: null, worldAt: 0, shown: false, joined: 0, liveFrom: 0, game: null, over: false, k: 0, d: 0, dmg: 0, streak: 0,
-    showResult: null, voted: false, votedAt: 0, offer: null, choice: 0, death: null, kicked: false, pings: [], pingAt: 0, zoneTick: 0, zoned: false, todo: {}, flushAt: 0, itemSig: '', gearSig: '',
+    showResult: null, voted: false, votedAt: 0, offer: null, choice: 0, death: null, pings: [], pingAt: 0, zoneTick: 0, zoned: false, todo: {}, flushAt: 0, itemSig: '', gearSig: '',
     me: { pos: [0, 0, 0], vy: 0, vx: 0, vz: 0, ground: true, yaw: 0, pitch: 0, hp: 100, alive: true, respawn: 0, hurtAt: 0, safeUntil: 0, crouch: false, slide: 0, dash: 0 },
     load, cls: CLASSES[load.cls], guns: [], slot: 0, prevSlot: 0, util: 0,
-    cooldown: 0, dt: 0, reloading: 0, kick: 0, punch: 0, bloom: 0, swing: 0, flashShot: 0, ads: 0, sway: [0, 0], bob: 0,
-    abilityAt: 0, shieldUntil: 0, scanUntil: 0, rageUntil: 0, stealthUntil: 0, loudAt: 0, stealth: false, jump: false, airJump: true, pads: [], blind: 0, roll: 0,
-    others: new Map(), bots: [], tracers: [], nades: [], smokes: [], booms: [], numbers: [], hitTime: 0, hurtDir: null,
+    cooldown: 0, dt: 0, reloading: 0, reloadTime: 1, kick: 0, punch: 0, bloom: 0, swing: 0, flashShot: 0, ads: 0, sway: [0, 0], bob: 0, heat: 0, hot: false,
+    abilityAt: 0, shieldUntil: 0, scanUntil: 0, rageUntil: 0, stealthUntil: 0, slowUntil: 0, loudAt: 0, stealth: false, jump: false, airJump: true, pads: [], blind: 0, roll: 0,
+    past: [], pastAt: 0, hook: null, hooks: [], lunge: null, waves: [], mines: [], fires: [],
+    others: new Map(), botSeen: new Map(), bots: [], tracers: [], nades: [], smokes: [], booms: [], numbers: [], hitTime: 0, hurtDir: null,
     sendTimer: null, lastBoard: 0,
   };
   G.joined = G.liveFrom = now();
   if (!room) {
-    const kinds = ['mirror', 'ghost', 'berserker', 'hunter', 'builder', 'acrobat'], guns = ['rifle', 'smg', 'shotgun', 'rifle', 'smg', 'rifle'];
-    const count = mode === 'team' ? 3 : clamp(Math.floor(options.bots) || 3, 1, 7); // 팀전은 내 편 1, 상대 2
-    for (let i = 0; i < count; i++) {
-      const bot = { id: 'bot' + i, n: `봇 ${i + 1}`, cls: kinds[i % kinds.length], w: guns[i % guns.length], pos: [0, 0, 0], vy: 0, ground: true, yaw: 0, k: 0, d: 0, goal: [0, 0], think: 0, shootAt: 0, phase: 0, stun: 0, skillAt: 0, skill: 0 };
-      respawnBot(bot);
-      bot.dmg = 0;
-      G.bots.push(bot);
-    }
+    for (const b of setup.bots) G.bots.push(makeBot(b));
+    for (const b of G.bots) respawnBot(b);
   } else {
     room.onEvent(onEvent);
     room.onStatus(feed);
     room.onLost(message => leaveMatch(message));
+    // 대기방에서 함께 출발한 사람이 모두 들어올 때까지 방장은 잠깐 기다립니다
+    if (room.isHost) G.hold = { ids: setup.order.filter(id => id !== myId() && room.players().has(id)), until: performance.now() + 5000 };
   }
   G.sendTimer = setInterval(netTick, 80); // 1초에 약 12번 내 위치 전송
   spawn();
@@ -232,26 +232,74 @@ export function startMatch(room, options = {}) {
   $('feed').replaceChildren(); $('tags').replaceChildren(); $('banner').textContent = '';
   chat.clear();
   const where = !room ? '봇 연습' : room.info.max === 2 ? '1:1 대결' : room.info.listed ? `공개 방 ${room.code}` : `방 코드 ${room.code}`;
-  $('roomInfo').textContent = `${where}  ${MODE_NAMES[mode]}`;
+  $('roomInfo').textContent = `${where}  ${MODE_NAMES[mode]}  ${map.name}`;
   buildSlots();
   if (!isTouch) lockPointer();
 }
 
-export function leaveMatch(message = '') {
-  if (!G) return;
+// 경기 화면만 정리합니다. 방에는 남습니다
+function endMatch() {
   closeEditor();
   flushTally();
   clearInterval(G.sendTimer);
-  G.room?.leave();
   G = null;
   chat.clear();
-  SOLIDS = MAP;
+  SOLIDS = BASE;
   input.fire = input.ads = input.sprint = false;
   input.mx = input.my = 0;
   keys.clear();
   document.exitPointerLock?.();
   for (const id of ['hud', 'touch', 'pause', 'board', 'stick', 'pickBtn', 'result', 'picks', 'deathInfo']) show(id, false);
+}
+export function leaveMatch(message = '') {
+  if (!G) return;
+  G.room?.leave();
+  endMatch();
   ctx.onExit(message);
+}
+// 모두 대기방으로. 방장이 부르면 손님들도 따라옵니다
+function toRoom() {
+  if (!G) return;
+  const room = G.room;
+  if (room?.isHost && room.setup) { room.setup.state = 'wait'; room.publish(); }
+  endMatch();
+  ctx.onRoom(room);
+}
+
+// ═════════════ AI ═════════════
+const botName = id => `AI ${+id.slice(3) + 1}`;
+function makeBot(b, old) {
+  const bot = { id: b.id, n: botName(b.id), cls: b.cls, w: b.w, level: b.level, pos: [0, 0, 0], vy: 0, ground: true, yaw: 0, k: 0, d: 0, dmg: 0, goal: [0, 0], think: 0, shootAt: 0, phase: 0, stun: 0, skillAt: 0, skill: 0, rage: 0, slow: 0, scan: 0, push: null, seed: Math.random() * 9 };
+  if (old) Object.assign(bot, { k: old.k, d: old.d, dmg: old.dmg, pos: [...old.pos], hp: old.hp, alive: old.alive, respawn: old.alive ? 0 : 1, safeUntil: 0 });
+  return bot;
+}
+// 방장이 AI 를 맡습니다. 방장이 바뀌면 이어받고, 사람이 들어와 자리가 모자라면 뺍니다
+function manageBots() {
+  const setup = G.room.setup ?? G.setup;
+  G.setup = setup;
+  const people = 1 + [...G.room.players().values()].filter(s => !s.ai).length;
+  const keep = setup.bots.slice(0, Math.max(0, setup.max - people));
+  if (keep.length !== setup.bots.length) {
+    for (const b of setup.bots) if (!keep.includes(b)) G.room.dropAs(b.id);
+    setup.bots = keep;
+    G.room.publish();
+  }
+  if (G.bots.length === keep.length && keep.every((b, i) => G.bots[i].id === b.id)) return;
+  G.bots = keep.map(b => {
+    const have = G.bots.find(x => x.id === b.id);
+    if (have) return have;
+    const old = G.botSeen.get(b.id), bot = makeBot(b, old);
+    if (!old) respawnBot(bot);
+    return bot;
+  });
+  for (const b of keep) G.others.delete(b.id);
+}
+function botState(b) {
+  const r = v => Math.round(v * 100) / 100, t = performance.now();
+  return {
+    n: b.n, x: r(b.pos[0]), y: r(b.pos[1]), z: r(b.pos[2]), ry: r(b.yaw), al: b.alive, pr: b.alive && t < b.safeUntil, w: b.w, fc: '', g: [false, false], c: b.cls,
+    cr: false, sh: !!b.shield, st: !!b.stealth, rg: t < b.rage, ai: true, hp: Math.max(0, Math.ceil(b.hp)), k: b.k, d: b.d, dm: Math.round(b.dmg), r: G.game ?? 0, t: Math.floor(ctx.net.now()),
+  };
 }
 
 function sendState() {
@@ -259,12 +307,14 @@ function sendState() {
   const m = G.me, r = v => Math.round(v * 100) / 100;
   G.room.send({
     n: ctx.user().profile.nick, x: r(m.pos[0]), y: r(m.pos[1]), z: r(m.pos[2]), ry: r(m.yaw),
-    al: m.alive, pr: m.alive && performance.now() < m.safeUntil, w: G.guns[G.slot].id, fc: ctx.user().profile.identity?.code ?? '', g: [G.inv.head > 0, G.inv.body > 0], c: G.load.cls, cr: m.crouch, sh: performance.now() < G.shieldUntil, st: G.stealth, hp: Math.ceil(m.hp),
+    al: m.alive, pr: m.alive && performance.now() < m.safeUntil, rg: performance.now() < G.rageUntil, w: G.guns[G.slot].id, fc: ctx.user().profile.identity?.code ?? '', g: [G.inv.head > 0, G.inv.body > 0], c: G.load.cls, cr: m.crouch, sh: performance.now() < G.shieldUntil, st: G.stealth, hp: Math.ceil(m.hp),
     k: G.k, d: G.d, dm: Math.round(G.dmg), r: G.game ?? 0, t: Math.floor(ctx.net.now()),
   });
 }
 
-const everyone = () => (G.room ? [...G.others.values()] : G.bots);
+// 나를 뺀 모두 (다른 사람 + AI). G.bots 는 내가 직접 움직이는 AI
+const everyone = () => (G.room ? [...G.others.values(), ...G.bots] : G.bots);
+const humans = () => 1 + (G.room ? [...G.others.values()].filter(o => !o.ai).length : 0);
 const myId = () => ctx.user().uid;
 const match = () => G.world.match;
 const teamOf = id => match()?.teams?.[id];
@@ -277,13 +327,19 @@ const frozen = () => rounds() && match()?.phase === 'count';
 
 function players() {
   const me = { id: ctx.user().uid, alive: G.me.alive, hp: Math.ceil(G.me.hp), pos: G.me.pos };
-  if (!G.room) return [me, ...G.bots.map(b => ({ id: b.id, alive: b.alive, hp: b.hp, pos: b.pos }))];
-  return [me, ...[...G.room.players()].map(([id, x]) => ({ id, alive: x.al, hp: x.hp, pos: [x.x, x.y, x.z] }))];
+  const bots = G.bots.map(b => ({ id: b.id, alive: b.alive, hp: b.hp, pos: b.pos }));
+  if (!G.room) return [me, ...bots];
+  return [me, ...[...G.room.players()].filter(([id, x]) => !x.lb && !(G.bots.length && isBot(id))).map(([id, x]) => ({ id, alive: x.al, hp: x.hp, pos: [x.x, x.y, x.z] })), ...bots];
 }
 function hostTick() {
   if (!G) return;
-  if (G.room && !G.room.isHost) { G.ref = null; return; }
-  G.ref ??= createReferee(G.mode, G.world.match ? G.world : null, !G.room); // 방장이 바뀌면 이어받습니다
+  if (G.room && !G.room.isHost) { G.ref = null; G.bots = []; return; }
+  if (G.room) manageBots();
+  if (G.hold) {
+    if (performance.now() < G.hold.until && G.hold.ids.some(id => G.room.players().get(id)?.lb !== false)) return;
+    G.hold = null;
+  }
+  G.ref ??= createReferee(G.mode, G.world.match ? G.world : null, { solo: !G.room, map: G.setup.map, teams: G.setup.teams }); // 방장이 바뀌면 이어받습니다
   const changed = G.ref.tick(G.room ? ctx.net.now() : Date.now(), players());
   G.world = G.ref.state;
   if (G.room && (changed || performance.now() - G.worldAt > 1000)) {
@@ -295,7 +351,16 @@ function netTick() {
   hostTick();
   sendState();
   sendVote();
-  if (G && performance.now() - G.flushAt > 3000) { G.flushAt = performance.now(); flushTally(); }
+  if (!G) return;
+  if (performance.now() - G.flushAt > 3000) { G.flushAt = performance.now(); flushTally(); }
+  const room = G.room;
+  if (!room) return;
+  if (room.isHost) {
+    for (const b of G.bots) room.sendAs(b.id, botState(b));
+    if (performance.now() - G.publishedAt > 2000) { G.publishedAt = performance.now(); room.publish(); }
+    const x = match(); // 리매치가 모이지 않으면 모두 대기방으로
+    if (x?.phase === 'over' && now() >= x.until) toRoom();
+  } else if (room.setup && (room.setup.state === 'wait' || room.setup.run !== G.run)) toRoom();
 }
 
 // 방장이 보낸 내용도 모양을 확인합니다
@@ -306,7 +371,7 @@ function readWorld(e) {
   G.world = {
     loot: e.loot.slice(0, 60).filter(i => Object.hasOwn(DROPS, i?.k) && Array.isArray(i.p) && i.p.every(Number.isFinite)),
     match: { phase: x.phase, game: num(x.game), round: num(x.round), scores: { ...x.scores }, until: num(x.until), winner: x.winner ?? null,
-      roster: ids(x.roster), teams: { ...x.teams }, seats: ids(x.seats), votes: ids(x.votes), out: ids(x.out) },
+      roster: ids(x.roster), teams: { ...x.teams }, seats: ids(x.seats), votes: ids(x.votes) },
   };
 }
 
@@ -327,8 +392,8 @@ function requestTake(item) {
   } else G.room?.emit({ type: 'take', iid: item.id });
 }
 const SLOT_ORDER = ['primary', 'secondary', 'melee'];
-// 봇 연습은 온라인의 절반으로 셉니다
-const rate = () => (G.room ? 1 : PRACTICE);
+// AI 를 상대로 한 것과, 사람이 나 혼자일 때 얻는 것은 절반으로 셉니다
+const rate = victim => (G.room && humans() > 1 && !(victim && isBot(victim)) ? 1 : PRACTICE);
 // 조건형 무기: 기록이 계정에 쌓이고, 채우면 해금됩니다
 const wantShard = () => G.matchShards < SHARD.perMatch && !ctx.user().profile.owned.includes('railgun');
 function record(stat, n) {
@@ -371,7 +436,7 @@ function announceShard() {
   G.shardId = shard.id;
   feed('가운데에 조각이 나타났습니다');
   tone(660, .12, .09, 'sine'); tone(880, .12, .09, 'sine', .12); tone(1320, .2, .09, 'sine', .24);
-  for (const b of G.bots) { b.goal = [shard.p[0], shard.p[2] - 2]; b.think = 5; } // 봇도 가운데로 모입니다
+  for (const b of G.bots) { b.goal = [shard.p[0], shard.p[2] - 2]; b.think = 5; } // AI 도 가운데로 모입니다
 }
 function updateLoot() {
   announceShard();
@@ -450,8 +515,8 @@ function ping() {
 
 
 function safeSpot() {
-  let best = SPAWNS[0], score = -1; // 다른 사람에게서 가장 먼 출발점
-  for (const [x, z] of SPAWNS) {
+  let best = G.map.spawns[0], score = -1; // 다른 사람에게서 가장 먼 출발점
+  for (const [x, z] of G.map.spawns) {
     const s = Math.min(50, ...foes().filter(e => e.alive !== false).map(e => Math.hypot(e.pos[0] - x, e.pos[2] - z))) + Math.random() * 8;
     if (s > score) { score = s; best = [x, z]; }
   }
@@ -459,9 +524,9 @@ function safeSpot() {
 }
 function roundSpot(id) {
   const round = match()?.round ?? 0, ids = [myId(), ...everyone().map(e => e.id)].sort();
-  if (G.mode !== 'team') return SPAWNS[(round * 2 + ids.indexOf(id)) % SPAWNS.length];
+  if (G.mode !== 'team') return G.map.spawns[(round * 2 + ids.indexOf(id)) % G.map.spawns.length];
   const t = teamOf(id) ?? 0, ours = ids.filter(x => (teamOf(x) ?? 0) === t);
-  return TEAM_SPAWNS[(t + round) % 2][Math.max(0, ours.indexOf(id)) % 4];
+  return G.map.teamSpawns[(t + round) % 2][Math.max(0, ours.indexOf(id)) % 4];
 }
 function sitOut() {
   G.me.alive = false;
@@ -477,16 +542,17 @@ function spawn() {
   G.inv = newGear(G.load.util);
   G.speedUntil = 0;
   G.death = null;
-  G.reloading = G.blind = G.punch = G.bloom = G.charge = G.spin = 0;
-  G.shieldUntil = G.rageUntil = G.stealthUntil = 0;
-  G.stealth = G.jump = false;
+  G.reloading = G.blind = G.punch = G.bloom = G.charge = G.spin = G.heat = 0;
+  G.shieldUntil = G.rageUntil = G.stealthUntil = G.slowUntil = 0;
+  G.stealth = G.jump = G.hot = false;
+  G.hook = G.lunge = null;
+  G.past = [];
   input.ads = false;
   if (G.shown) buildSlots();
 }
 function respawnBot(b) {
-  const [x, z] = rounds() && match() && match().phase !== 'wait' ? roundSpot(b.id)
-    : G.bots.length ? safeSpot() : SPAWNS[1 + Math.floor(Math.random() * (SPAWNS.length - 1))];
-  Object.assign(b, { pos: [x, 0, z], vy: 0, hp: CLASSES[b.cls].hp, alive: true, respawn: 0, stun: 0, skill: 0, shield: false, stealth: false, safeUntil: G.mode === 'dm' ? performance.now() + SHIELD_MS : 0 });
+  const [x, z] = rounds() && match() && match().phase !== 'wait' ? roundSpot(b.id) : safeSpot();
+  Object.assign(b, { pos: [x, 0, z], vy: 0, hp: CLASSES[b.cls].hp, alive: true, respawn: 0, stun: 0, skill: 0, shield: false, stealth: false, rage: 0, slow: 0, push: null, safeUntil: G.mode === 'dm' ? performance.now() + SHIELD_MS : 0 });
 }
 
 // ═════════════ 피해와 처치 ═════════════
@@ -522,7 +588,8 @@ function hurtMe(dmg, fromId, fromName, head, fromPos, how, raw = false) {
   const m = G.me, t = performance.now();
   if (!m.alive || !fighting() || (!raw && t < m.safeUntil)) return;
   if (!raw) {
-    if (G.load.cls === 'builder' && how === '수류탄') dmg = Math.round(dmg * .5);
+    if (G.load.cls === 'builder' && ['수류탄', '지뢰', '화염병'].includes(how)) dmg = Math.round(dmg * .5);
+    dmg = Math.round(dmg * armorOf(G.load.cls, G.guns[G.slot].id, t < G.rageUntil));
     dmg = absorb(G.inv, dmg, head);
     G.loudAt = t; // 맞으면 잠깐 모습이 드러남
     navigator.vibrate?.(40);
@@ -540,6 +607,7 @@ function hurtMe(dmg, fromId, fromName, head, fromPos, how, raw = false) {
   m.hp = 0;
   m.alive = false;
   G.charge = G.spin = 0;
+  G.hook = G.lunge = null;
   m.respawn = rounds() && match()?.phase !== 'wait' ? Infinity : 3;
   sendDrop(spoils(G.inv)); // 주운 것은 그 자리에 떨어집니다
   G.inv = newGear(G.load.util);
@@ -548,17 +616,18 @@ function hurtMe(dmg, fromId, fromName, head, fromPos, how, raw = false) {
   input.ads = false;
   ctx.net.addStats({ deaths: 1 });
   feed(story(fromName, how, myName));
-  if (G.room) G.room.emit({ type: 'kill', from: myId(), to: fromId || '', kn: fromName, vn: myName, head, how, t: Math.floor(now()) });
-  else { const b = G.bots.find(x => x.id === fromId); if (b) b.k++; }
+  G.room?.emit({ type: 'kill', from: myId(), to: fromId || '', kn: fromName, vn: myName, head, how, t: Math.floor(now()) });
+  const b = G.bots.find(x => x.id === fromId); // 내가 움직이는 AI 가 처치
+  if (b) b.k++;
 }
 
-function gotKill(name, head, how) {
+function gotKill(name, head, how, victim) {
   G.k++;
   G.streak++;
-  tally('kills', 1);
-  if (head) tally('heads', 1);
+  tally('kills', 1, victim);
+  if (head) tally('heads', 1, victim);
   if (G.load.cls === 'berserker' && G.me.alive) G.me.hp = Math.min(G.cls.hp, G.me.hp + 50);
-  const bonus = streakBonus(G.streak), xp = Math.round(100 * bonus * rate()), coins = Math.round(50 * bonus * rate());
+  const bonus = streakBonus(G.streak), r = rate(victim), xp = Math.round(100 * bonus * r), coins = Math.round(50 * bonus * r);
   ctx.net.addStats({ kills: 1, xp, coins });
   tone(660, .1, .14, 'triangle');
   tone(990, .18, .14, 'triangle', .09);
@@ -568,40 +637,50 @@ function gotKill(name, head, how) {
 
 // 내가 상대를 맞혔을 때
 function dealDamage(target, dmg, head, gun = false) {
-  const guarded = target.safe || performance.now() < target.safeUntil; // 출격 보호막
+  const t = performance.now();
+  const guarded = target.safe || t < target.safeUntil; // 출격 보호막
   if (guarded) dmg = '보호';
-  else if (gun && target.shield) dmg -= Math.round(dmg * REFLECT);
-  G.aimed.set(target.id, performance.now());
+  else {
+    if (gun && target.shield) dmg -= Math.round(dmg * REFLECT);
+    dmg = Math.round(dmg * armorOf(target.cls, target.w, target.rg || t < target.rage));
+  }
+  G.aimed.set(target.id, t);
   if (typeof dmg === 'number') {
     const done = Math.min(dmg, Math.max(0, target.hp ?? dmg)); // 남은 체력까지만 셉니다
     G.dmg += done;
-    tally('dmg', done);
+    tally('dmg', done, target.id);
   }
   G.hitTime = head ? .2 : .13;
   G.numbers.push({ p: [target.pos[0], target.pos[1] + 2.05, target.pos[2]], v: dmg, head, t: .7 });
   tone(head ? 1900 : 1250, .05, .09, 'sine');
 }
 const reflecting = () => performance.now() < G.shieldUntil;
-function damageBot(b, dmg, head, how, gun = false) {
-  if (!b.alive || !fighting() || mate(b.id)) return;
+const sameTeam = (a, b) => G.mode === 'team' && teamOf(a) !== undefined && teamOf(a) === teamOf(b);
+// 내가 움직이는 AI 가 사람(from)에게 맞았을 때
+function damageBot(b, dmg, head, how, gun = false, from = myId()) {
+  if (!b.alive || !fighting() || sameTeam(from, b.id)) return;
   if (performance.now() < b.safeUntil) return;
+  const mine = from === myId(), attacker = mine ? null : G.others.get(from);
   if (gun && b.shield) {
     const back = Math.round(dmg * REFLECT);
     dmg -= back;
-    hurtMe(back, b.id, b.n, false, b.pos, '반사');
+    if (mine) hurtMe(back, b.id, b.n, false, b.pos, '반사');
+    else G.room?.emit({ type: 'reflect', from: b.id, n: b.n, to: from, dmg: back, t: Math.floor(now()) });
   }
   if (b.cls === 'mirror' && performance.now() > b.skillAt) { b.skillAt = performance.now() + 9000; b.skill = 2; b.shield = true; }
-  b.hp -= dmg;
-  if (b.hp <= 0) {
-    b.alive = false;
-    b.respawn = rounds() ? Infinity : 3;
-    b.d++;
-    gotKill(b.n, head, how);
-  }
+  b.hp -= Math.round(dmg * armorOf(b.cls, b.w, performance.now() < b.rage));
+  if (b.hp > 0) return;
+  b.alive = false;
+  b.respawn = rounds() ? Infinity : 3;
+  b.d++;
+  const name = mine ? ctx.user().profile.nick : attacker?.n ?? '상대';
+  G.room?.emit({ type: 'kill', from: b.id, to: from, kn: name, vn: b.n, head, how, t: Math.floor(now()) });
+  if (mine) gotKill(b.n, head, how, b.id);
+  else feed(story(name, how, b.n));
 }
-// 봇끼리, 또는 구역에 의한 피해 (내 보상은 없습니다)
+// AI 끼리, 또는 구역에 의한 피해 (내 보상은 없습니다)
 function hurtBot(b, dmg, killer, how) {
-  if (!b.alive || !fighting()) return;
+  if (!b.alive || !fighting() || performance.now() < b.safeUntil) return;
   if (killer) killer.dmg += Math.min(dmg, b.hp);
   b.hp -= dmg;
   if (b.hp > 0) return;
@@ -609,6 +688,7 @@ function hurtBot(b, dmg, killer, how) {
   b.respawn = rounds() ? Infinity : 3;
   b.d++;
   if (killer) killer.k++;
+  G.room?.emit({ type: 'kill', from: b.id, to: killer?.id ?? '', kn: killer?.n ?? '', vn: b.n, head: false, how, t: Math.floor(now()) });
   feed(story(killer?.n, how, b.n));
 }
 
@@ -629,11 +709,18 @@ function onEvent(e) {
     if (e.type === 'world' || e.type === 'got') return;
   }
   const me = myId(), friendly = mate(e.from), hit = friendly ? undefined : e.hits?.[me], sender = G.others.get(e.from);
+  const near = (p, far) => sender && finite3(p) && Math.hypot(p[0] - sender.pos[0], p[2] - sender.pos[2]) < far;
+  // 다른 사람이 내가 움직이는 AI 를 맞혔다고 알려 온 것
+  const botHits = check => {
+    if (!G.bots.length || !sender || typeof e.hits !== 'object') return;
+    for (const b of G.bots) { const h = e.hits?.[b.id]; if (h) check(b, h); }
+  };
   if (e.type === 'shot') {
     if (!G.guard.shot(e, hit, sender, G.me)) return hit && suspicious(e.from);
     if (!ITEMS[e.w].melee) addTracer(e.o, e.e, e.w === 'railgun');
     const heard = spatial(e.o, 45);
     gunSound(e.w, heard.vol, heard.pan, heard.muffled);
+    botHits((b, h) => { if (G.guard.reaches(e, h, sender, b)) damageBot(b, h.dmg, !!h.head, ITEMS[e.w].name, !ITEMS[e.w].melee, e.from); });
     if (hit && reflecting() && !ITEMS[e.w].melee && G.me.alive && performance.now() >= G.me.safeUntil) { // 일부를 쏜 사람에게 돌려보냅니다
       const back = Math.round(hit.dmg * REFLECT);
       G.aimed.set(e.from, performance.now());
@@ -642,18 +729,40 @@ function onEvent(e) {
       hurtMe(hit.dmg - back, e.from, word(e.n), !!hit.head, e.o, ITEMS[e.w].name);
     } else if (hit) hurtMe(hit.dmg, e.from, word(e.n), !!hit.head, e.o, ITEMS[e.w].name);
   } else if (e.type === 'throw') {
-    if (['frag', 'smoke', 'flash'].includes(e.kind) && finite3(e.p) && finite3(e.v) && G.guard.noteThrow(e.from))
-      G.nades.push({ kind: e.kind, p: [...e.p], v: [...e.v], t: 1.6, mine: false });
+    if (THROWN.includes(e.kind) && finite3(e.p) && finite3(e.v) && G.guard.noteThrow(e.from))
+      G.nades.push({ kind: e.kind, p: [...e.p], v: [...e.v], t: 1.6, mine: false, owner: e.from, name: sender?.n ?? '상대' });
   } else if (e.type === 'boom') {
-    if (!['frag', 'smoke', 'flash'].includes(e.kind) || !G.guard.boom(e, hit, G.me)) return hit && suspicious(e.from);
-    detonate(e.kind, e.p);
-    if (hit && e.kind === 'frag') hurtMe(hit.dmg, e.from, word(e.n), false, e.p, '수류탄');
+    if (!BOOMS.includes(e.kind) || !G.guard.boom(e, hit, G.me)) return hit && suspicious(e.from);
+    if (e.kind === 'mine') { const i = G.mines.findIndex(x => x.owner === e.from && Math.hypot(x.p[0] - e.p[0], x.p[2] - e.p[2]) < 1.5); if (i >= 0) G.mines.splice(i, 1); }
+    else if (e.kind === 'molotov') G.nades = G.nades.filter(n => !(n.owner === e.from && n.kind === 'molotov'));
+    detonate(e.kind, e.p, e.from, word(e.n));
+    if (hit && (e.kind === 'frag' || e.kind === 'mine')) hurtMe(hit.dmg, e.from, word(e.n), false, e.p, e.kind === 'mine' ? '지뢰' : '수류탄');
+    if (e.kind === 'frag' || e.kind === 'mine') botHits((b, h) => {
+      if (Number.isFinite(h.dmg) && h.dmg >= 0 && h.dmg <= 121 && Math.hypot(b.pos[0] - e.p[0], b.pos[2] - e.p[2]) < 9) damageBot(b, h.dmg, false, e.kind === 'mine' ? '지뢰' : '수류탄', false, e.from);
+    });
   } else if (e.type === 'reflect') {
+    const bot = G.bots.find(x => x.id === e.to);
+    if (bot) { // 거울병을 쏜 AI 가 돌려받음
+      if (sender?.cls === 'mirror' && e.dmg >= 0 && e.dmg <= 150 && G.guard.paced(`${e.from}:reflect`, .05, 8)) damageBot(bot, e.dmg, false, '반사', false, e.from);
+      return;
+    }
     const mine = performance.now() - (G.aimed.get(e.from) ?? -1e9) < 2500; // 내가 정말 쏜 상대만
     if (e.to === me && mine && !friendly && e.dmg >= 0 && e.dmg <= 150 && G.guard.paced(`${e.from}:reflect`, .05, 8))
       hurtMe(e.dmg, e.from, word(e.n), false, sender?.pos, '반사');
   } else if (e.type === 'pad') {
-    if (sender?.cls === 'builder' && finite3(e.p) && Math.hypot(e.p[0] - sender.pos[0], e.p[2] - sender.pos[2]) < 6 && G.guard.paced(`${e.from}:pad`, 8, 2)) addPad(e.p);
+    if (sender?.cls === 'builder' && near(e.p, 6) && G.guard.paced(`${e.from}:pad`, 8, 2)) addPad(e.p);
+  } else if (e.type === 'wall') {
+    if (near(e.p, 6) && G.guard.paced(`${e.from}:wall`, 1, 3)) {
+      const ax = e.ax === 1 ? 1 : 0;
+      addWall(e.p, ax);
+      for (const who of [G.me, ...G.bots]) shoveOut(who, ax);
+    }
+  } else if (e.type === 'mine') {
+    if (near(e.p, 6) && G.guard.noteMine(e.from, e.p)) addMine(e.p, e.from, sender.n);
+  } else if (e.type === 'wave') {
+    if (sender?.cls === 'shock' && near(e.p, 6) && G.guard.paced(`${e.from}:wave`, 8, 2)) waveAt(e.p, e.from, sender.n);
+  } else if (e.type === 'hook') {
+    if (sender?.cls === 'grappler' && near(e.p, HOOK.reach + 8) && G.guard.paced(`${e.from}:hook`, 4, 2)) G.hooks.push({ from: e.from, p: e.p, t: .6 });
   } else if (e.type === 'chat') {
     if (sender && G.guard.paced(`${e.from}:chat`, 1.2, 4)) { chat.add(sender.n, cleanText(e.text)); tone(880, .06, .06, 'sine'); }
   } else if (e.type === 'ping') {
@@ -669,16 +778,19 @@ function onEvent(e) {
     const x = G.ref && G.room.players().get(e.from);
     if (x && finite3(e.p) && Math.hypot(e.p[0] - x.x, e.p[2] - x.z) < 8) G.ref.drop(e.from, e.kinds, e.p);
   } else if (e.type === 'kill') {
+    const bot = G.bots.find(x => x.id === e.to); // 내가 움직이는 AI 의 처치
+    if (bot) bot.k++;
     if (e.to === me && e.from !== me) {
       // 내가 때린 적이 없는 상대의 '처치' 알림은 인정하지 않습니다
       const t = performance.now();
       if (t - (G.aimed.get(e.from) ?? -1e9) > 8000 || t - (G.credited.get(e.from) ?? -1e9) < 2500) return;
       G.credited.set(e.from, t);
-      gotKill(word(e.vn), !!e.head, word(e.how));
+      gotKill(word(e.vn), !!e.head, word(e.how), e.from);
     } else feed(story(word(e.kn), word(e.how), word(e.vn)));
   }
 }
 
+const THROWN = ['frag', 'smoke', 'flash', 'molotov'], BOOMS = [...THROWN, 'mine'];
 const addTracer = (a, b, rail = false) => G.tracers.push({ a, b, rail, life: rail ? .25 : .08 });
 
 // ═════════════ 무기 ═════════════
@@ -719,7 +831,7 @@ function attack() {
     end = eye.map((v, k) => v + d[k] * dist);
     if (best) {
       const h = hits.get(best.t.id) || { dmg: 0, head: false, target: best.t };
-      h.dmg += Math.round(w.dmg * (best.head && best.t.cls !== 'mirror' ? (w.scope ? 2 : 1.6) : 1));
+      h.dmg += Math.round(w.dmg * (best.head && best.t.cls !== 'mirror' ? w.head ?? (w.scope ? 2 : 1.6) : 1));
       h.head ||= best.head;
       hits.set(best.t.id, h);
     }
@@ -732,25 +844,51 @@ function attack() {
   m.yaw += (Math.random() - .5) * w.recoil * .5;
   G.bloom = Math.min(w.spread * 2.5, G.bloom + w.spread * .4 * (w.bloom ?? 1));
 
+  if (w.heat && (G.heat = Math.min(1, G.heat + 1 / w.heat)) >= 1) { // 과열
+    G.hot = true;
+    feed('과열! 식을 때까지 쏠 수 없습니다');
+    noise(.6, .25, 5000);
+  }
   const out = {};
   for (const [id, h] of hits) { out[id] = { dmg: h.dmg, head: h.head }; dealDamage(h.target, h.dmg, h.head, true); }
-  if (G.room) G.room.emit({ type: 'shot', from: me.uid, n: me.profile.nick, w: g.id, o: muzzle, e: end, hits: out, t: Math.floor(now()) });
-  else for (const h of hits.values()) damageBot(h.target, h.dmg, h.head, w.name, true);
+  G.room?.emit({ type: 'shot', from: me.uid, n: me.profile.nick, w: g.id, o: muzzle, e: end, hits: out, t: Math.floor(now()) });
+  for (const h of hits.values()) if (G.bots.includes(h.target)) damageBot(h.target, h.dmg, h.head, w.name, true);
   if (!g.ammo) reload();
 }
 
-function melee(w, id) {
+// 앞쪽에 있는 가장 가까운 적. cone = 정면에서 벗어날 수 있는 정도
+function meleeTarget(range, cone) {
+  const m = G.me, eye = eyeOf(m), fwd = dirOf(m.yaw, 0);
+  let best = null, near = range;
+  for (const t of foes()) {
+    if (t.alive === false || hidden(t)) continue;
+    const dx = t.pos[0] - m.pos[0], dz = t.pos[2] - m.pos[2], d = Math.hypot(dx, dz);
+    if (d < near && Math.abs(t.pos[1] - m.pos[1]) < 1.6 && (dx * fwd[0] + dz * fwd[2]) / (d || 1) > cone && canSee(eye, chest(t))) { best = t; near = d; }
+  }
+  return best && { t: best, d: near };
+}
+function melee(w, id, lunged = false) {
   const m = G.me, me = ctx.user(), eye = eyeOf(m), fwd = dirOf(m.yaw, 0);
   const raging = performance.now() < G.rageUntil;
+  const found = meleeTarget(w.range + .35, .6);
+  if (!found && raging && !lunged) { // 광폭화: 조금 먼 적에게 달려들어 칩니다
+    const far = meleeTarget(8, .82);
+    if (far) {
+      const dx = far.t.pos[0] - m.pos[0], dz = far.t.pos[2] - m.pos[2], len = Math.hypot(dx, dz) || 1, go = Math.max(0, len - 1.6);
+      const time = Math.min(.24, go / 30);
+      m.vx = dx / len * 30; m.vz = dz / len * 30;
+      m.vy = Math.max(m.vy, 1.5);
+      m.dash = time;
+      G.lunge = { t: time, id };
+      G.cooldown = time + .02;
+      noise(.25, .3, 1500);
+      return;
+    }
+  }
   G.cooldown = w.gap * (raging ? .8 : 1);
   G.swing = 1;
   gunSound(id);
-  let best = null, near = w.range + .35;
-  for (const t of foes()) {
-    if (t.alive === false) continue;
-    const dx = t.pos[0] - m.pos[0], dz = t.pos[2] - m.pos[2], d = Math.hypot(dx, dz);
-    if (d < near && Math.abs(t.pos[1] - m.pos[1]) < 1.6 && (dx * fwd[0] + dz * fwd[2]) / (d || 1) > .6 && canSee(eye, chest(t))) { best = t; near = d; }
-  }
+  const best = found?.t;
   const hits = {};
   if (best) {
     const theirs = dirOf(best.yaw, 0);
@@ -759,27 +897,28 @@ function melee(w, id) {
     hits[best.id] = { dmg, head: false };
     dealDamage(best, dmg, back);
   }
-  if (G.room) G.room.emit({ type: 'shot', from: me.uid, n: me.profile.nick, w: id, o: eye, e: eye, hits, t: Math.floor(now()) });
-  else if (best) damageBot(best, hits[best.id].dmg, false, w.name);
+  G.room?.emit({ type: 'shot', from: me.uid, n: me.profile.nick, w: id, o: eye, e: eye, hits, t: Math.floor(now()) });
+  if (best && G.bots.includes(best)) damageBot(best, hits[best.id].dmg, false, w.name);
 }
 
 function reload() {
   const g = G.guns[G.slot], w = current();
   if (w.melee || G.reloading || !G.me.alive || g.ammo >= w.mag) return;
-  G.reloading = w.reload;
+  G.reloading = G.reloadTime = w.reload * (G.load.cls === 'chrono' ? .7 : 1);
   G.charge = 0;
   input.ads = false;
   tone(320, .06, .08);
-  tone(440, .06, .08, 'square', w.reload * .75);
+  tone(440, .06, .08, 'square', G.reloadTime * .75);
 }
 function swap(slot) {
   if (!G.me.alive || slot === G.slot || !G.guns[slot]) return;
   G.prevSlot = G.slot;
   G.slot = slot;
   G.reloading = G.charge = G.spin = 0;
-  G.cooldown = .3;
+  G.lunge = null;
+  G.cooldown = G.load.cls === 'grappler' ? .15 : .3;
   G.kick = 0;
-  G.draw = 1;
+  G.draw = G.load.cls === 'grappler' ? .5 : 1;
   input.ads = false;
 }
 
@@ -802,6 +941,19 @@ function useUtil(i = G.inv.bag[G.inv.sel] ? G.inv.sel : G.inv.bag.findIndex(Bool
     tone(400, .3, .12, 'sawtooth'); tone(900, .2, .1, 'square', .1);
     return spend(G.inv, i);
   }
+  if (id === 'wall') {
+    if (!placeWall()) return banner('여기엔 세울 수 없습니다');
+    G.cooldown = .4;
+    return spend(G.inv, i);
+  }
+  if (id === 'mine') {
+    if (!m.ground) return feed('땅에 서서 설치하세요');
+    const at = [...m.pos].map(v => Math.round(v * 100) / 100);
+    addMine(at, myId(), ctx.user().profile.nick);
+    G.room?.emit({ type: 'mine', from: myId(), p: at, t: Math.floor(now()) });
+    G.cooldown = .6;
+    return spend(G.inv, i);
+  }
   spend(G.inv, i);
   G.cooldown = .6;
   m.safeUntil = G.stealthUntil = 0;
@@ -814,56 +966,66 @@ function useUtil(i = G.inv.bag[G.inv.sel] ? G.inv.sel : G.inv.bag.findIndex(Bool
 
 function stepNade(n, dt) {
   n.v[1] -= 18 * dt;
+  let hit = false;
   for (let i = 0; i < 3; i++) {
     const old = n.p[i];
     n.p[i] += n.v[i] * dt;
     const inside = n.p[1] < .1 || SOLIDS.some(b => [0, 1, 2].every(k => n.p[k] > b.min[k] - .1 && n.p[k] < b.max[k] + .1));
-    if (inside) { n.p[i] = old; n.v[i] *= -.4; n.v = n.v.map((v, k) => (k === i ? v : v * .6)); }
+    if (inside) { hit = true; n.p[i] = old; n.v[i] *= -.4; n.v = n.v.map((v, k) => (k === i ? v : v * .6)); }
   }
+  return hit;
 }
+// 그 자리 바로 아래의 바닥 높이
+const floorUnder = p => SOLIDS.reduce((y, b) => (p[0] > b.min[0] && p[0] < b.max[0] && p[2] > b.min[2] && p[2] < b.max[2] && b.max[1] <= p[1] + .2 ? Math.max(y, b.max[1]) : y), 0);
 
 // 터지는 효과 (모든 플레이어의 화면에서 실행)
-function detonate(kind, p) {
+function detonate(kind, p, owner = myId(), name = ctx.user().profile.nick) {
   const eye = eyeOf(G.me), dist = Math.hypot(p[0] - eye[0], p[1] - eye[1], p[2] - eye[2]);
   const above = [p[0], p[1] + .4, p[2]];
-  if (kind === 'frag') {
+  if (kind === 'frag' || kind === 'mine') {
     G.booms.push({ p, t: .45 });
     noise(.8, clamp(1 - dist / 50, .1, 1) * .8, 700);
     tone(70, .5, clamp(1 - dist / 40, 0, 1) * .3, 'sawtooth');
   } else if (kind === 'smoke') {
     G.smokes.push({ p, t: 10 });
     noise(1.2, clamp(1 - dist / 30, 0, 1) * .25, 1200);
+  } else if (kind === 'molotov') {
+    G.fires.push({ p: [p[0], floorUnder(p), p[2]], t: FIRE.time, tick: .25, owner, name });
+    noise(.9, clamp(1 - dist / 35, .05, 1) * .4, 2600);
   } else if (kind === 'flash') {
     G.booms.push({ p, t: .2, white: true });
     tone(2400, .5, clamp(1 - dist / 30, 0, 1) * .12, 'sine');
-    if (G.me.alive && dist < 24 && canSee(above, eye)) {
+    if (G.me.alive && G.load.cls !== 'shock' && dist < 24 && canSee(above, eye)) {
       const d = dirOf(G.me.yaw, G.me.pitch);
       const facing = ((p[0] - eye[0]) * d[0] + (p[1] - eye[1]) * d[1] + (p[2] - eye[2]) * d[2]) / (dist || 1);
       G.blind = facing > .35 ? 2.8 : .8;
     }
-    for (const b of G.bots) if (b.alive && Math.hypot(b.pos[0] - p[0], b.pos[2] - p[2]) < 24 && canSee(above, chest(b))) b.stun = 2.5;
+    for (const b of G.bots) if (b.alive && b.cls !== 'shock' && Math.hypot(b.pos[0] - p[0], b.pos[2] - p[2]) < 24 && canSee(above, chest(b))) b.stun = 2.5;
   }
+}
+// 폭발이 그 몸에 주는 피해
+function blastAt(from, t, max, radius) {
+  const c = chest(t), d = Math.hypot(c[0] - from[0], c[1] - from[1], c[2] - from[2]);
+  return d < radius && canSee(from, c) ? Math.round(clamp(150 * (1 - d / (radius + .5)), 0, max)) : 0;
 }
 
 function updateNades(dt) {
   for (const n of G.nades) {
-    for (let i = 0; i < 2; i++) stepNade(n, dt / 2);
+    let touched = false;
+    for (let i = 0; i < 2; i++) touched = stepNade(n, dt / 2) || touched;
     n.t -= dt;
+    if (n.kind === 'molotov' && touched) n.t = 0; // 화염병은 닿으면 깨집니다
     if (n.t > 0 || !n.mine) continue;
     const me = ctx.user(), hits = {}, from = [n.p[0], n.p[1] + .4, n.p[2]];
     if (n.kind === 'frag') {
-      const blast = t => {
-        const c = chest(t), d = Math.hypot(c[0] - from[0], c[1] - from[1], c[2] - from[2]);
-        return d < 6 && canSee(from, c) ? Math.round(clamp(150 * (1 - d / 6.5), 0, 120)) : 0;
-      };
       for (const t of foes()) {
-        const dmg = t.alive === false ? 0 : blast(t);
+        const dmg = t.alive === false ? 0 : blastAt(from, t, 120, 6);
         if (!dmg) continue;
         hits[t.id] = { dmg };
         dealDamage(t, dmg, false);
-        if (!G.room) damageBot(t, dmg, false, '수류탄');
+        if (G.bots.includes(t)) damageBot(t, dmg, false, '수류탄');
       }
-      const self = G.me.alive ? Math.round(blast(G.me) * .5) : 0;
+      const self = G.me.alive ? Math.round(blastAt(from, G.me, 120, 6) * .5) : 0;
       if (self) hurtMe(self, me.uid, me.profile.nick, false, n.p, '수류탄');
     }
     detonate(n.kind, n.p);
@@ -872,11 +1034,77 @@ function updateNades(dt) {
   G.nades = G.nades.filter(n => n.t > 0);
 }
 
-function addPad(p) {
-  G.pads.push({ min: [p[0] - 1.3, p[1] - .25, p[2] - 1.3], max: [p[0] + 1.3, p[1], p[2] + 1.3], t: CLASSES.builder.time });
-  SOLIDS = [...MAP, ...G.pads];
+// ── 감지 지뢰: 놓은 사람의 기기가 터뜨립니다 ──
+function addMine(p, owner, name) {
+  const own = G.mines.filter(x => x.owner === owner);
+  if (own.length >= MINE.limit) G.mines.splice(G.mines.indexOf(own[0]), 1);
+  G.mines.push({ p, owner, name, armAt: performance.now() + MINE.arm });
+  if (owner === myId()) tone(500, .1, .1, 'square');
+}
+function updateMines() {
+  const me = myId(), t = performance.now();
+  G.mines = G.mines.filter(x => {
+    if (x.owner !== me || t < x.armAt || G.over) return true;
+    const near = foes().some(f => f.alive !== false && Math.hypot(f.pos[0] - x.p[0], f.pos[2] - x.p[2]) < MINE.radius && Math.abs(f.pos[1] - x.p[1]) < 1.6);
+    if (!near || !fighting()) return true;
+    const from = [x.p[0], x.p[1] + .4, x.p[2]], hits = {};
+    for (const f of foes()) {
+      const dmg = f.alive === false ? 0 : blastAt(from, f, MINE.max, 4.5);
+      if (!dmg) continue;
+      hits[f.id] = { dmg };
+      dealDamage(f, dmg, false);
+      if (G.bots.includes(f)) damageBot(f, dmg, false, '지뢰');
+    }
+    detonate('mine', x.p);
+    G.room?.emit({ type: 'boom', from: me, n: ctx.user().profile.nick, kind: 'mine', p: x.p, hits, t: Math.floor(now()) });
+    return false;
+  });
+}
+
+// ── 불길: 맞는 쪽의 기기가 피해를 계산합니다 ──
+function burn(f) {
+  const me = myId(), m = G.me, dmg = Math.round(FIRE.dps / 2);
+  const inside = p => Math.hypot(p[0] - f.p[0], p[2] - f.p[2]) < FIRE.radius && Math.abs(p[1] - f.p[1]) < 1.2;
+  if (m.alive && !mate(f.owner) && inside(m.pos)) hurtMe(f.owner === me ? Math.round(dmg / 2) : dmg, f.owner, f.name, false, f.p, '화염병');
+  if (f.owner === me) for (const t of foes()) if (t.alive !== false && inside(t.pos)) dealDamage(t, dmg, false);
+  if (!isBot(f.owner)) for (const b of G.bots) if (b.alive && inside(b.pos)) damageBot(b, dmg, false, '화염병', false, f.owner);
+}
+function updateFires(dt) {
+  G.fires = G.fires.filter(f => {
+    if ((f.tick -= dt) <= 0) { f.tick += .5; if (!G.over) burn(f); }
+    return (f.t -= dt) > 0;
+  });
+}
+
+// ── 발판과 방벽 ──
+function addSolid(box) {
+  G.pads.push(box);
+  SOLIDS = [...BASE, ...G.pads];
   tone(300, .25, .12, 'triangle');
 }
+const addPad = p => addSolid({ min: [p[0] - 1.3, p[1] - .25, p[2] - 1.3], max: [p[0] + 1.3, p[1], p[2] + 1.3], t: CLASSES.builder.time });
+// ax 0 = x 방향으로 긴 벽, 1 = z 방향으로 긴 벽
+function addWall(p, ax) {
+  const sx = (ax ? WALL.thick : WALL.width) / 2, sz = (ax ? WALL.width : WALL.thick) / 2;
+  addSolid({ min: [p[0] - sx, p[1], p[2] - sz], max: [p[0] + sx, p[1] + WALL.height, p[2] + sz], t: WALL.time, wall: true });
+}
+// 다른 사람의 방벽이 몸에 겹쳐 생기면 가까운 쪽 옆으로 비켜 줍니다
+function shoveOut(ent, ax) {
+  const box = G.pads.at(-1), a = ax ? 0 : 2;
+  if (!overlaps(ent.pos, box)) return;
+  ent.pos[a] = ent.pos[a] < (box.min[a] + box.max[a]) / 2 ? box.min[a] - RADIUS - 1e-3 : box.max[a] + RADIUS + 1e-3;
+}
+function placeWall() {
+  const m = G.me, d = dirOf(m.yaw, 0), ax = Math.abs(d[2]) >= Math.abs(d[0]) ? 0 : 1;
+  const p = [m.pos[0] + d[0] * WALL.ahead, m.pos[1], m.pos[2] + d[2] * WALL.ahead].map(v => Math.round(v * 100) / 100);
+  if (Math.max(Math.abs(p[0]), Math.abs(p[2])) > HALF - .5) return false;
+  addWall(p, ax);
+  if (overlaps(m.pos, G.pads.at(-1))) { G.pads.pop(); SOLIDS = [...BASE, ...G.pads]; return false; }
+  for (const b of G.bots) shoveOut(b, ax);
+  G.room?.emit({ type: 'wall', from: myId(), p, ax, t: Math.floor(now()) });
+  return true;
+}
+
 // 발밑에 발판을 만듭니다. 땅에서 쓰면 2.4m 위로 올라섭니다
 function placePad() {
   const m = G.me;
@@ -890,11 +1118,78 @@ function placePad() {
   return true;
 }
 
+// 충격파: 주변의 적을 밀쳐냅니다. 맞는 쪽의 기기가 피해와 밀림을 계산합니다
+function waveAt(p, owner, name) {
+  G.waves.push({ p: [...p], t: .4 });
+  const s = spatial(p, 40), t = performance.now(), m = G.me, me = myId();
+  noise(.45, .2 + .4 * s.vol, 600, s.pan);
+  tone(180, .35, .1 + .15 * s.vol, 'sine', 0, s.pan);
+  const from = [p[0], p[1] + 1, p[2]];
+  const push = e => {
+    const dx = e.pos[0] - p[0], dz = e.pos[2] - p[2], d = Math.hypot(dx, dz);
+    return d < WAVE.radius && Math.abs(e.pos[1] - p[1]) < 3 && canSee(from, chest(e)) ? [dx / (d || 1) * WAVE.push, dz / (d || 1) * WAVE.push] : null;
+  };
+  const mineShove = owner !== me && !mate(owner) && m.alive && push(m);
+  if (mineShove) {
+    [m.vx, m.vz] = mineShove;
+    m.vy = 5; m.dash = .2; m.slide = 0; m.crouch = false;
+    G.hook = G.lunge = null;
+    G.slowUntil = t + WAVE.slow;
+    G.stealthUntil = 0;
+    G.loudAt = t;
+    hurtMe(WAVE.dmg, owner, name, false, p, '충격파');
+  }
+  const botCaster = G.bots.find(b => b.id === owner);
+  for (const b of G.bots) {
+    const shove = b.alive && b.id !== owner && !sameTeam(owner, b.id) && push(b);
+    if (!shove) continue;
+    b.push = [...shove, .2]; b.vy = 5; b.slow = t + WAVE.slow; b.stealth = false; b.skill = 0;
+    if (isBot(owner)) hurtBot(b, WAVE.dmg, botCaster, '충격파');
+    else damageBot(b, WAVE.dmg, false, '충격파', false, owner);
+  }
+}
+function shockwave() {
+  const m = G.me, p = m.pos.map(v => Math.round(v * 100) / 100), from = [p[0], p[1] + 1, p[2]];
+  for (const t of foes()) if (t.alive !== false && Math.hypot(t.pos[0] - p[0], t.pos[2] - p[2]) < WAVE.radius && Math.abs(t.pos[1] - p[1]) < 3 && canSee(from, chest(t))) dealDamage(t, WAVE.dmg, false);
+  m.safeUntil = 0;
+  waveAt(p, myId(), ctx.user().profile.nick);
+  G.room?.emit({ type: 'wave', from: myId(), n: ctx.user().profile.nick, p, t: Math.floor(now()) });
+}
+// 시간술사: 조금 전의 자리와 체력으로
+function rewind() {
+  const t = performance.now(), m = G.me;
+  const past = [...G.past].reverse().find(x => t - x.at >= REWIND) ?? G.past[0];
+  if (!past) return false;
+  G.waves.push({ p: [...m.pos], t: .4 });
+  m.pos = [...past.pos];
+  m.vx = m.vy = m.vz = 0;
+  m.hp = Math.max(m.hp, past.hp);
+  m.slide = 0; m.crouch = false;
+  G.hook = G.lunge = null;
+  G.past = [];
+  tone(1400, .3, .14, 'sine'); tone(700, .35, .12, 'sine', .1);
+  return true;
+}
+// 갈고리꾼: 조준한 곳으로 날아갑니다
+function throwHook() {
+  const m = G.me, eye = eyeOf(m), d = dirOf(m.yaw, m.pitch), far = wallDistance(eye, d);
+  if (far >= HOOK.reach) return false;
+  const p = eye.map((v, k) => Math.round((v + d[k] * Math.max(0, far - .5)) * 100) / 100);
+  G.hook = { to: p, t: HOOK.time };
+  m.crouch = false; m.slide = 0;
+  G.hooks.push({ from: myId(), p, t: .6 });
+  noise(.2, .3, 3000); tone(600, .2, .1, 'square');
+  G.room?.emit({ type: 'hook', from: myId(), p, t: Math.floor(now()) });
+  return true;
+}
+
 function useAbility() {
   const m = G.me, t = performance.now();
   if (!m.alive || G.over || frozen() || t < G.abilityAt) return;
   const c = G.cls;
   if (c.icon === 'pad' && !placePad()) return banner('여기엔 만들 수 없습니다');
+  if (c.icon === 'hook' && !throwHook()) return banner('걸 곳이 없습니다', '28m 안의 벽이나 바닥을 조준하세요');
+  if (c.icon === 'rewind' && !rewind()) return;
   G.abilityAt = t + c.cd * 1000;
   if (c.icon === 'dash') {
     const [f, s] = moveInput(), sin = Math.sin(m.yaw), cos = Math.cos(m.yaw);
@@ -907,73 +1202,108 @@ function useAbility() {
     noise(.25, .3, 1800);
   } else if (c.icon === 'mirror') { G.shieldUntil = t + c.time * 1000; tone(900, .4, .14, 'sine'); }
   else if (c.icon === 'scan') { G.scanUntil = t + c.time * 1000; tone(1100, .3, .12, 'sine'); tone(1100, .3, .08, 'sine', .25); }
-  else if (c.icon === 'rage') { G.rageUntil = t + c.time * 1000; tone(130, .5, .2, 'sawtooth'); }
+  else if (c.icon === 'rage') { G.rageUntil = t + c.time * 1000; G.slowUntil = 0; tone(130, .5, .2, 'sawtooth'); }
   else if (c.icon === 'ghost') { G.stealthUntil = t + c.time * 1000; G.loudAt = 0; tone(500, .5, .08, 'sine'); }
+  else if (c.icon === 'wave') shockwave();
   banner(c.ability);
 }
 
-// ═════════════ 봇 ═════════════
+// ═════════════ AI 움직임 ═════════════
 function updateBots(dt) {
   const m = G.me, t = performance.now(), zone = zoneHalf();
   const self = { id: myId(), pos: m.pos, crouch: m.crouch, alive: m.alive, mine: true };
+  const people = G.room ? [...G.others.values()].filter(o => !o.ai) : [];
+  const everybody = [self, ...people, ...G.bots];
+  const hiddenNow = x => (x.mine ? G.stealth : x.stealth);
   for (const b of G.bots) {
     if (!b.alive) { if ((b.respawn -= dt) <= 0) respawnBot(b); continue; }
     if (frozen()) continue;
+    const lvl = BOT_LEVELS[b.level] ?? BOT_LEVELS.normal, max = CLASSES[b.cls].hp;
     if (b.skill > 0 && (b.skill -= dt) <= 0) b.shield = b.stealth = false;
     b.safe = t < b.safeUntil;
     if (b.cls === 'ghost' && t > b.skillAt) { b.skillAt = t + 11000; b.skill = 4; b.stealth = true; }
+    if (b.cls === 'hunter' && t > b.skillAt) { b.skillAt = t + 18000; b.scan = t + 4000; }
     if (outside(b.pos, zone)) hurtBot(b, ZONE.dps * dt, null, '구역');
     if (!b.alive) continue;
-    if ((b.stun -= dt) > 0) { b.yaw += dt * 5; b.shootAt = t + 700; continue; }
+    if (b.push) { move(b, b.push[0] * dt, b.push[1] * dt, 0); if ((b.push[2] -= dt) <= 0) b.push = null; }
+    if ((b.stun -= dt) > 0) { b.yaw += dt * 5; b.shootAt = t + 700; move(b, 0, 0, dt); continue; }
     const from = [b.pos[0], b.pos[1] + 1.5, b.pos[2]];
-    // 5점 내기는 모두가, 팀전은 상대 팀이 상대입니다. 데스매치 연습에서는 나만 노립니다
-    const targets = !rounds() ? (m.alive ? [self] : [])
-      : [self, ...G.bots].filter(x => x !== b && x.alive && (G.mode !== 'team' || teamOf(x.id) !== teamOf(b.id)));
+    const targets = everybody.filter(x => x.id !== b.id && x.alive !== false && !sameTeam(x.id, b.id));
     let target = null, near = Infinity;
     for (const x of targets) {
-      if (x.mine ? G.stealth : x.stealth) continue;
+      if (hiddenNow(x) && t > b.scan) continue;
       const to = eyeOf(x), d = Math.hypot(to[0] - from[0], to[2] - from[2]);
-      if (d < near && canSee(from, to) && !smoked(from, to)) { target = x; near = d; }
+      if (d < near && d < 55 && canSee(from, to) && !smoked(from, to)) { target = x; near = d; }
+    }
+    // 클래스 능력
+    if (target && t > b.skillAt) {
+      if (b.cls === 'berserker' && near < 14) { b.skillAt = t + 13000; b.rage = t + 6000; }
+      else if (b.cls === 'shock' && near < 6) {
+        b.skillAt = t + 13000;
+        const p = b.pos.map(v => Math.round(v * 100) / 100);
+        waveAt(p, b.id, b.n);
+        G.room?.emit({ type: 'wave', from: b.id, n: b.n, p, t: Math.floor(now()) });
+      } else if (b.cls === 'chrono' && b.hp < max * .45) { b.skillAt = t + 14000; G.waves.push({ p: [...b.pos], t: .4 }); b.hp = Math.min(max, b.hp + 45); }
+      else if (b.cls === 'grappler' && near > 14) { b.skillAt = t + 9000; b.push = [(target.pos[0] - b.pos[0]) / near * 20, (target.pos[2] - b.pos[2]) / near * 20, .35]; b.vy = 8; }
+      else if (b.cls === 'acrobat' && near < 25) { b.skillAt = t + 4000; if (b.ground) b.vy = 7.3; }
     }
     if ((b.think -= dt) <= 0 || Math.hypot(b.goal[0] - b.pos[0], b.goal[1] - b.pos[2]) < 1) {
       b.think = 2 + Math.random() * 3;
       // 가끔은 상대 쪽으로 찾아갑니다
       const chase = targets[Math.random() * targets.length | 0];
-      b.goal = chase && Math.random() < (rounds() ? .7 : .25) ? [chase.pos[0] + Math.random() * 8 - 4, chase.pos[2] + Math.random() * 8 - 4] : [Math.random() * 60 - 30, Math.random() * 60 - 30];
+      b.goal = chase && Math.random() < (rounds() ? .7 : .4) ? [chase.pos[0] + Math.random() * 8 - 4, chase.pos[2] + Math.random() * 8 - 4] : [Math.random() * 60 - 30, Math.random() * 60 - 30];
     }
     if (zone) b.goal = b.goal.map(v => clamp(v, 1 - zone, zone - 1));
-    const gx = b.goal[0] - b.pos[0], gz = b.goal[1] - b.pos[2], len = Math.hypot(gx, gz) || 1;
+    let gx = b.goal[0] - b.pos[0], gz = b.goal[1] - b.pos[2];
+    const len = Math.hypot(gx, gz) || 1;
+    gx /= len; gz /= len;
+    const raging = t < b.rage;
+    // 적이 보이면 좌우로 흔들며 움직입니다. 광폭화 중에는 곧장 달려듭니다
+    if (target && raging) { gx = (target.pos[0] - b.pos[0]) / (near || 1); gz = (target.pos[2] - b.pos[2]) / (near || 1); }
+    else if (target && b.level !== 'easy') {
+      const side = Math.sin(t / 650 + b.seed) * (b.level === 'hard' ? 1.2 : .7);
+      gx += -(target.pos[2] - b.pos[2]) / (near || 1) * side; gz += (target.pos[0] - b.pos[0]) / (near || 1) * side;
+      const l = Math.hypot(gx, gz) || 1;
+      gx /= l; gz /= l;
+    }
     const bx = b.pos[0], bz = b.pos[2];
-    const pace = 3 * (b.stealth ? STEALTH.speed : 1);
-    if (b.stealth) b.hp = Math.min(CLASSES[b.cls].hp, b.hp + STEALTH.heal * dt);
-    move(b, gx / len * pace * dt, gz / len * pace * dt, dt);
+    const pace = lvl.pace * (b.stealth ? STEALTH.speed : 1) * (raging ? 1.6 : 1) * (t < b.slow ? WAVE.factor : 1);
+    if (b.stealth) b.hp = Math.min(max, b.hp + STEALTH.heal * dt);
+    move(b, gx * pace * dt, gz * pace * dt, dt);
     b.phase += dt * 9;
-    if (b.ground && Math.hypot(b.pos[0] - bx, b.pos[2] - bz) < dt) { b.vy = 6.5; b.think = Math.min(b.think, .8); }
+    if (b.ground && !b.push && Math.hypot(b.pos[0] - bx, b.pos[2] - bz) < dt) { b.vy = 6.5; b.think = Math.min(b.think, .8); }
     b.yaw = target ? Math.atan2(b.pos[0] - target.pos[0], b.pos[2] - target.pos[2]) : Math.atan2(-gx, -gz);
-    if (!target) b.shootAt = t + 700; // 발견 후 잠깐 뜸을 들입니다
+    if (!target) b.shootAt = t + lvl.react; // 발견 후 잠깐 뜸을 들입니다
     else if (t > b.shootAt && fighting()) {
-      b.shootAt = t + 500 + Math.random() * 500;
+      b.shootAt = t + (lvl.gap[0] + Math.random() * (lvl.gap[1] - lvl.gap[0])) * 1000;
       b.stealth = false;
       b.safeUntil = 0; // 쏘면 보호막 해제
-      const hit = Math.random() < clamp(.72 - near / 50 - (target.mine ? Math.hypot(m.vx, m.vz) / 30 : .1), .08, .6);
-      addTracer([b.pos[0], b.pos[1] + 1.3, b.pos[2]], [target.pos[0] + (hit ? 0 : 1.2), target.pos[1] + 1.2, target.pos[2]]);
+      const moving = target.mine ? Math.hypot(m.vx, m.vz) / 30 : target.phase ? .2 : .08;
+      const hit = Math.random() < clamp((.72 - near / 50 - moving) * lvl.acc, .08, .75);
+      const o = [b.pos[0], b.pos[1] + 1.4, b.pos[2]], end = [target.pos[0] + (hit ? 0 : 1.2), target.pos[1] + 1.2, target.pos[2]];
+      addTracer(o, end);
       const heard = spatial(b.pos, 45);
       gunSound(b.w, heard.vol * .7, heard.pan, heard.muffled);
-      if (!hit) continue;
-      if (!target.mine) hurtBot(target, m.alive ? 9 : 22, b, ITEMS[b.w].name); // 내가 쓰러지면 빨리 끝나도록
+      const remote = !target.mine && !G.bots.includes(target);
+      G.room?.emit({ type: 'shot', from: b.id, n: b.n, w: b.w, o, e: end, hits: hit && remote ? { [target.id]: { dmg: lvl.dmg, head: false } } : {}, t: Math.floor(now()) });
+      if (remote && hit) b.dmg += Math.min(lvl.dmg, target.hp ?? lvl.dmg); // 다른 사람에게 준 피해도 점수판에
+      if (!hit || remote) continue;
+      if (!target.mine) hurtBot(target, m.alive || G.room ? lvl.dmg : 22, b, ITEMS[b.w].name); // 혼자 연습 중 내가 쓰러지면 빨리 끝나도록
       else {
-        const back = reflecting() && performance.now() >= m.safeUntil ? Math.round(9 * REFLECT) : 0;
+        const back = reflecting() && performance.now() >= m.safeUntil ? Math.round(lvl.dmg * REFLECT) : 0;
         if (back) damageBot(b, back, false, '반사');
-        b.dmg += 9 - back;
-        hurtMe(9 - back, b.id, b.n, false, b.pos, ITEMS[b.w].name);
+        b.dmg += lvl.dmg - back;
+        hurtMe(lvl.dmg - back, b.id, b.n, false, b.pos, ITEMS[b.w].name);
       }
     }
   }
 }
 
 function syncOthers(dt) {
-  const list = G.room.players();
+  const list = G.room.players(), seen = new Set();
   for (const [id, s] of list) {
+    if (s.lb || (G.room.isHost && isBot(id))) continue; // 대기방에 있거나, 내가 움직이는 AI
+    seen.add(id);
     let o = G.others.get(id);
     if (!o) G.others.set(id, o = { id, pos: [s.x, s.y, s.z], yaw: s.ry, phase: 0 });
     const k = Math.min(1, dt * 12), bx = o.pos[0], bz = o.pos[2];
@@ -981,9 +1311,10 @@ function syncOthers(dt) {
     o.yaw += angleDiff(s.ry, o.yaw) * k;
     const moved = Math.hypot(o.pos[0] - bx, o.pos[2] - bz);
     o.phase = moved > dt ? o.phase + Math.min(moved, 1) * 2.2 : 0;
-    Object.assign(o, { n: s.n, fc: s.fc, gear: s.g, dmg: s.r === G.game ? s.dm : 0, alive: s.al, safe: s.pr, w: s.w, cls: s.c, crouch: s.cr, shield: s.sh, stealth: s.st, hp: s.hp, k: s.r === G.game ? s.k : 0, d: s.r === G.game ? s.d : 0 });
+    if (s.ai) G.botSeen.set(id, o); // 방장이 바뀌면 AI 의 점수를 이어받기 위해
+    Object.assign(o, { n: s.n, fc: s.fc, ai: s.ai, rg: s.rg, gear: s.g, dmg: s.r === G.game ? s.dm : 0, alive: s.al, safe: s.pr, w: s.w, cls: s.c, crouch: s.cr, shield: s.sh, stealth: s.st, hp: s.hp, k: s.r === G.game ? s.k : 0, d: s.r === G.game ? s.d : 0 });
   }
-  for (const id of G.others.keys()) if (!list.has(id)) G.others.delete(id);
+  for (const id of G.others.keys()) if (!seen.has(id)) G.others.delete(id);
 }
 
 // ═════════════ 점수와 시간 ═════════════
@@ -1010,8 +1341,13 @@ function clearField() {
   G.smokes = [];
   G.pads = [];
   G.pings = [];
-  SOLIDS = MAP;
+  SOLIDS = BASE;
   G.nades = [];
+  G.mines = [];
+  G.fires = [];
+  G.waves = [];
+  G.hooks = [];
+  G.past = [];
 }
 function winnerName(w) {
   if (G.mode === 'team') return w === sideOf(G.mode, match(), myId()) ? '우리 팀' : '상대 팀';
@@ -1066,8 +1402,9 @@ function finishGame(x) {
     if (x.roster.includes(myId())) { xp = won ? 300 : 80; coins = won ? 150 : 50; }
     title = won ? '승리' : '패배';
   }
-  xp = Math.round(xp * rate());
-  coins = Math.round(coins * rate());
+  const r = rate();
+  xp = Math.round(xp * r);
+  coins = Math.round(coins * r);
   if (xp) {
     ctx.net.addStats({ matches: 1, wins: won ? 1 : 0, xp, coins });
     tally('matches', 1);
@@ -1076,7 +1413,8 @@ function finishGame(x) {
   $('banner').textContent = '';
   flushTally();
   openOverlay();
-  G.showResult = renderResult($('result'), { title, rows, rounds: rounds(), reward: (xp ? `+${xp} 경험치   +${coins} 코인${G.room ? '' : '  (연습은 절반)'}` : '이번 경기는 보상이 없습니다') + G.opened.map(id => `   ${ITEMS[id].name} 해금!`).join('') }, { onRematch: vote, onLeave: () => leaveMatch() });
+  G.showResult = renderResult($('result'), { title, rows, rounds: rounds(), reward: (xp ? `+${xp} 경험치   +${coins} 코인${r < 1 ? '  (AI 상대는 절반)' : ''}` : '이번 경기는 보상이 없습니다') + G.opened.map(id => `   ${ITEMS[id].name} 해금!`).join('') },
+    { onRematch: vote, onLeave: () => leaveMatch(), onRoom: !G.room || G.room.isHost ? toRoom : null });
   show('pause', false);
   show('result', true);
 }
@@ -1107,10 +1445,11 @@ function updateResult() {
   const others = everyone().filter(p => x.seats.includes(p.id)), left = Math.max(0, Math.ceil((x.until - now()) / 1000));
   const agreed = x.votes.filter(v => v !== myId()).length;
   let text, able = true;
+  const rivals = others.filter(p => !p.ai && !isBot(p.id));
   if (!G.room) text = '리매치를 누르면 바로 다시 시작합니다';
   else if (rounds() && !everyone().length) { text = '상대가 나갔습니다'; able = false; }
-  else if (agreed && !G.voted) text = `${others.length === 1 ? '상대가' : `${agreed}명이`} 리매치를 원해요 (${left}초)`;
-  else text = `리매치 ${x.votes.length}/${others.length + 1}명 (${left}초)`;
+  else if (agreed && !G.voted) text = `${rivals.length === 1 ? '상대가' : `${agreed}명이`} 리매치를 원해요 (${left}초 뒤 대기방)`;
+  else text = `리매치 ${x.votes.length}/${rivals.length + 1}명 (${left}초 뒤 대기방)`;
   G.showResult({ text, voted: G.voted, able });
 }
 
@@ -1119,11 +1458,6 @@ function updateState() {
   const x = match();
   if (!x) { setText('clock', '대기'); setText('score', ''); return; }
   const me = myId();
-  if (x.out.includes(me) && !G.kicked) {
-    G.kicked = true;
-    const game = G;
-    setTimeout(() => { if (G === game) leaveMatch('리매치를 누르지 않아 로비로 나왔습니다'); }, 600); // 방장이면 알림이 먼저 나가도록
-  }
   if (x.game !== G.game) {
     const again = G.game !== null;
     G.game = x.game;
@@ -1231,7 +1565,11 @@ export function updateMatch(dt) {
   G.numbers = G.numbers.filter(x => { x.p[1] += dt * 1.2; return (x.t -= dt) > 0; });
   G.sway = G.sway.map(v => v * Math.exp(-dt * 10));
   updateNades(dt);
-  if (G.pads.some(p => p.t <= dt)) { G.pads = G.pads.filter(p => p.t > dt); SOLIDS = [...MAP, ...G.pads]; }
+  updateMines();
+  updateFires(dt);
+  G.waves = G.waves.filter(w => (w.t -= dt) > 0);
+  G.hooks = G.hooks.filter(h => (h.t -= dt) > 0);
+  if (G.pads.some(p => p.t <= dt)) { G.pads = G.pads.filter(p => p.t > dt); SOLIDS = [...BASE, ...G.pads]; }
   for (const p of G.pads) p.t -= dt;
 
   updateLoot();
@@ -1248,7 +1586,8 @@ export function updateMatch(dt) {
     const wantSprint = (keys.has('ShiftLeft') || input.sprint) && f > .5 && !m.crouch && !input.fire && !input.ads && !G.reloading;
     m.sprinting = wantSprint && m.ground;
     const raging = t < G.rageUntil;
-    let speed = 5.6 * G.cls.speed * (raging ? 1.35 : 1) * (w.speed || 1) * (m.sprinting ? 1.45 : 1) * (m.crouch ? .55 : 1) * (input.ads ? .6 : 1) * (G.inv.feet === 'boots' ? 1.12 : 1) * (t < G.speedUntil ? 1.25 : 1) * (G.stealth ? STEALTH.speed : 1);
+    let speed = 5.6 * G.cls.speed * (raging ? 1.35 : 1) * (w.speed || 1) * (m.sprinting ? 1.45 : 1) * (m.crouch ? .55 : 1) * (input.ads ? .6 : 1) * (G.inv.feet === 'boots' ? 1.12 : 1) * (t < G.speedUntil ? 1.25 : 1) * (G.stealth ? STEALTH.speed : 1)
+      * (G.load.cls === 'berserker' && w.melee ? 1.12 : 1) * (w.fireSlow && G.spin > 0 ? w.fireSlow : 1) * (t < G.slowUntil ? WAVE.factor : 1);
     const sin = Math.sin(m.yaw), cos = Math.cos(m.yaw);
     const tx = (-sin * f + cos * s) * speed, tz = (-cos * f - sin * s) * speed;
     // 가속과 감속을 두어 미끄러지듯 움직이게 합니다
@@ -1258,7 +1597,26 @@ export function updateMatch(dt) {
     m.vz += (tz - m.vz) * a;
     m.dash -= dt;
     if (m.slide > 0 && (m.slide -= dt) <= 0) m.crouch = false; // 슬라이딩이 끝나면 일어섭니다
+    if (G.hook) { // 갈고리에 끌려갑니다
+      const h = G.hook, dx = h.to[0] - m.pos[0], dy = h.to[1] - (m.pos[1] + 1), dz = h.to[2] - m.pos[2], len = Math.hypot(dx, dy, dz);
+      if ((h.t -= dt) <= 0 || len < 1.3 || G.jump) { G.hook = null; m.vy = Math.max(m.vy, 6); }
+      else {
+        m.vx = dx / len * HOOK.speed; m.vz = dz / len * HOOK.speed;
+        m.vy = dy / len * HOOK.speed + 20 * dt;
+        m.dash = .08;
+      }
+    }
     move(m, m.vx * dt, m.vz * dt, dt);
+    if (G.lunge && (G.lunge.t -= dt) <= 0) { // 달려든 끝에 칩니다
+      const { id } = G.lunge;
+      G.lunge = null;
+      if (!G.over && !frozen() && G.guns[G.slot].id === id) { m.vx *= .2; m.vz *= .2; melee(ITEMS[id], id, true); }
+    }
+    if (t - G.pastAt > 200) { // 시간술사가 되돌아갈 자리
+      G.pastAt = t;
+      G.past.push({ at: t, pos: [...m.pos], hp: m.hp });
+      while (G.past.length && t - G.past[0].at > REWIND + 800) G.past.shift();
+    }
     if (m.ground) G.airJump = G.load.cls === 'acrobat';
     if (G.jump && (m.ground || G.airJump)) {
       if (!m.ground) { G.airJump = false; noise(.18, .2, 2600); }
@@ -1284,7 +1642,12 @@ export function updateMatch(dt) {
     }
     G.assistNear = target && ctx.settings.assist;
     const auto = isTouch && ctx.settings.autofire && target && (w.melee ? target.flat < w.range : target.off < .05 && target.flat < (w.range || 60));
-    const trigger = (input.fire || auto) && !G.over && !frozen() && !G.reloading;
+    const trigger = (input.fire || auto) && !G.over && !frozen() && !G.reloading && !(w.heat && G.hot) && !G.lunge;
+    // 과열은 쏘지 않는 동안 식습니다. 무기를 바꿔도 남아 있습니다
+    if (G.heat > 0 && (!trigger || G.hot || !w.heat)) {
+      G.heat = Math.max(0, G.heat - dt / ITEMS.minigun.cool);
+      if (!G.heat) G.hot = false;
+    }
     if (w.spinUp && trigger && !G.spin) { tone(90, .5, .07, 'sawtooth'); noise(.45, .07, 500); }
     G.spin = w.spinUp ? clamp(G.spin + (trigger ? dt / w.spinUp : -dt), 0, 1) : 0;
     if (trigger && G.cooldown <= 0 && (!w.spinUp || G.spin >= 1) && (w.auto || w.melee || !input.pulled || auto)) {
@@ -1322,14 +1685,28 @@ export function drawMatch() {
   G.eyeH = G.eyeH === undefined ? eyeH : G.eyeH + (eyeH - G.eyeH) * .25;
   const eye = watch ? [watch.pos[0], watch.pos[1] + (watch.crouch ? 1.12 : 1.6), watch.pos[2]] : [m.pos[0], m.pos[1] + G.eyeH + bobY, m.pos[2]];
   G.roll += ((m.slide > 0 ? .07 : m.alive ? -input.mx * .012 : .35) - G.roll) * .15;
-  const vp = R.scene({ eye, yaw: watch ? watch.yaw : m.yaw, pitch: watch ? 0 : m.pitch + G.punch, fov: 2 * Math.atan(tanHalf), roll: watch ? 0 : G.roll });
+  const vp = R.scene({ eye, yaw: watch ? watch.yaw : m.yaw, pitch: watch ? 0 : m.pitch + G.punch, fov: 2 * Math.atan(tanHalf), roll: watch ? 0 : G.roll, map: G.map });
 
-  const marked = p => (G.mode === 'team' ? { ...p, mark: mate(p.id) ? [.18, .84, .76] : [1, .35, .3] } : p);
+  // AI 의 광폭화 여부는 시각으로 가지고 있어 여기서 표시용으로 바꿉니다
+  const marked = p => ({ ...p, rg: p.rg || t < p.rage, ...(G.mode === 'team' ? { mark: mate(p.id) ? [.18, .84, .76] : [1, .35, .3] } : null) });
   for (const p of everyone()) if (p.alive !== false && !hidden(p) && p !== watch) R.player(marked(p));
   for (const item of G.world.loot) R.loot(item, t / 1000);
-  for (const p of G.pads) { // 발판
+  for (const p of G.pads) { // 발판과 방벽. 사라지기 전에 깜빡입니다
     const size = p.max.map((v, i) => v - p.min[i]), at = p.min.map((v, i) => v + size[i] / 2);
-    R.box(T(...at), size, p.t < 2 && Math.floor(p.t * 8) % 2 ? [1, .9, .6] : [.98, .7, .18], { edge: .07 });
+    const blink = p.t < 2 && Math.floor(p.t * 8) % 2;
+    R.box(T(...at), size, p.wall ? (blink ? [.7, .85, 1] : [.3, .55, .8]) : blink ? [1, .9, .6] : [.98, .7, .18], { edge: .07 });
+  }
+  for (const x of G.mines) {
+    const armed = t >= x.armAt, mine = x.owner === myId() || mate(x.owner);
+    R.parts(T(x.p[0], x.p[1] + .06, x.p[2]), 'mine');
+    if (armed && Math.floor(t / 450) % 2) R.box(T(x.p[0], x.p[1] + .2, x.p[2]), [.07, .07, .07], mine ? [.3, 1, .8] : [1, .2, .15], { flat: 1 });
+  }
+  for (const h of G.hooks) { // 갈고리 줄
+    const who = h.from === myId() ? m : everyone().find(p => p.id === h.from);
+    if (!who) continue;
+    const a = [who.pos[0], who.pos[1] + 1.1, who.pos[2]], d = h.p.map((v, i) => v - a[i]), len = Math.hypot(...d) || 1;
+    R.box(mul(T(...a.map((v, i) => v + d[i] / 2)), RY(Math.atan2(-d[0], -d[2])), RX(Math.asin(d[1] / len))), [.04, .04, len], [.85, .87, .9], { flat: 1 });
+    R.box(T(...h.p), [.18, .18, .18], [1, .72, .18], { flat: 1 });
   }
   for (const n of G.nades) R.parts(mul(T(...n.p), RY(n.t * 9), RX(n.t * 13)), n.kind);
   for (const x of G.tracers) {
@@ -1350,6 +1727,21 @@ export function drawMatch() {
   for (const p of everyone()) if (p.alive !== false && hidden(p) && Math.hypot(p.pos[0] - eye[0], p.pos[2] - eye[2]) < STEALTH.near) R.player({ ...p, alpha: .05 });
   for (const p of everyone()) if (p.alive !== false && !hidden(p) && p.safe) R.box(T(p.pos[0], p.pos[1] + 1, p.pos[2]), [1.35, 2.25, 1.35], [1, .82, .3], { alpha: .35, flat: 1, edge: .04 });
   for (const p of everyone()) if (p.alive !== false && !hidden(p) && p.shield) R.box(T(p.pos[0], p.pos[1] + 1, p.pos[2]), [1.3, 2.2, 1.3], [.75, .88, 1], { alpha: .4, flat: 1, edge: .04 });
+  for (const f of G.fires) { // 불길
+    const fade = Math.min(1, f.t);
+    R.box(T(f.p[0], f.p[1] + .03, f.p[2]), [FIRE.radius * 1.5, .04, FIRE.radius * 1.5], [1, .35, .05], { flat: 1, alpha: .35 * fade });
+    for (let i = 0; i < 26; i++) {
+      const a = i * 2.39, r = FIRE.radius * Math.sqrt((i % 13 + .5) / 13), h = (.2 + .55 * Math.abs(Math.sin(t / 110 + i * 1.7))) * fade;
+      R.box(mul(T(f.p[0] + Math.cos(a) * r, f.p[1] + h / 2, f.p[2] + Math.sin(a) * r), RY(a)), [.24, h, .24], [[1, .82, .2], [1, .5, .08], [.95, .25, .05]][i % 3], { flat: 1, alpha: .75 });
+    }
+  }
+  for (const w of G.waves) { // 충격파 고리
+    const k = 1 - w.t / .4, r = .5 + k * (WAVE.radius - .5);
+    for (let i = 0; i < 36; i++) {
+      const a = i / 36 * Math.PI * 2;
+      R.box(mul(T(w.p[0] + Math.cos(a) * r, w.p[1] + .7, w.p[2] + Math.sin(a) * r), RY(-a)), [.14, .5, r * .18], [.65, .92, 1], { flat: 1, alpha: .7 * (1 - k) });
+    }
+  }
   for (const s of G.smokes) {
     const grow = Math.min(1, (10 - s.t) * 2), alpha = Math.min(.62, s.t / 3);
     for (let i = 0; i < 12; i++) {
@@ -1367,7 +1759,7 @@ export function drawMatch() {
   if (m.alive && !scoped) {
     const sprint = m.sprinting ? 1 : 0;
     G.sprintPose = (G.sprintPose || 0) + (sprint - (G.sprintPose || 0)) * .2;
-    const sp = G.sprintPose, sw = G.swing, rl = G.reloading ? Math.sin(Math.min(1, (1 - G.reloading / w.reload)) * Math.PI) : 0;
+    const sp = G.sprintPose, sw = G.swing, rl = G.reloading ? Math.sin(Math.min(1, (1 - G.reloading / G.reloadTime)) * Math.PI) : 0;
     const side = Math.min(.29, .24 * R.aspect);
     const bx = Math.cos(G.bob / 2) * .016 * (1 - ads), by = -Math.abs(Math.sin(G.bob / 2)) * .016 * (1 - ads);
     const slash = sw > 0 ? Math.sin(sw * Math.PI) : 0;
@@ -1424,10 +1816,12 @@ function drawHud(vp, eye, tanHalf, scoped, watch) {
   }).join('   '));
   $('hpBar').style.width = `${100 * hp / G.cls.hp}%`;
   $('hpBar').classList.toggle('low', hp < G.cls.hp * .35);
-  setText('ammoText', w.melee ? '∞' : G.reloading ? '장전 중' : String(g.ammo));
+  setText('ammoText', w.melee ? '∞' : G.reloading ? '장전 중' : w.heat && G.hot ? '과열' : String(g.ammo));
   setText('magText', w.melee || G.reloading ? '' : `/ ${w.mag}`);
   setText('gunName', w.name);
-  $('reloadRing').style.width = `${100 * (G.reloading ? 1 - G.reloading / w.reload : G.charge ? Math.min(1, G.charge / w.charge) : G.spin < 1 ? G.spin : 0)}%`;
+  const heat = w.heat && !G.reloading ? G.heat : 0;
+  $('reloadRing').classList.toggle('hot', !!heat);
+  $('reloadRing').style.width = `${100 * (G.reloading ? 1 - G.reloading / G.reloadTime : G.charge ? Math.min(1, G.charge / w.charge) : heat || (G.spin < 1 ? G.spin : 0))}%`;
 
   const cd = Math.max(0, (G.abilityAt - t) / 1000);
   for (const id of ['abilityBtn', 'abilitySlot']) {
@@ -1756,5 +2150,5 @@ export const notice = text => { if (G) feed(String(text).slice(0, 60)); };
 export const leaveRoomNow = () => G?.room?.leave();
 // 확인용 창구는 내 컴퓨터(localhost)에서 시험할 때만 열립니다
 export const debug = ['localhost', '127.0.0.1'].includes(location.hostname)
-  ? { get game() { return G; }, input, swap, useUtil, useAbility, toggleCrouch, receive, openChat, ping, choose, vote }
+  ? { get game() { return G; }, input, swap, useUtil, useAbility, toggleCrouch, receive, openChat, ping, choose, vote, toRoom }
   : null;

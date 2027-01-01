@@ -1,5 +1,5 @@
 // 경기 결과 화면과 라운드 사이 보상
-import { DROPS } from './data.js?v=7';
+import { DROPS } from './data.js?v=8';
 
 const el = (tag, text, cls) => {
   const n = document.createElement(tag);
@@ -39,7 +39,7 @@ export function renderPicks(box, offer, chosen, images, onPick) {
 }
 
 // 한 번 만들고, 돌려주는 함수로 안내 문구와 버튼만 갱신합니다
-export function renderResult(box, { title, reward, rows, rounds }, { onRematch, onLeave }) {
+export function renderResult(box, { title, reward, rows, rounds }, { onRematch, onLeave, onRoom }) {
   const table = el('table'), head = el('tr');
   head.append(...['닉네임', ...(rounds ? ['승점'] : []), '처치', '사망', '준 피해'].map(t => el('th', t)));
   table.append(head, ...rows.map(s => {
@@ -52,7 +52,13 @@ export function renderResult(box, { title, reward, rows, rounds }, { onRematch, 
   again.onclick = onRematch;
   leave.onclick = onLeave;
   const buttons = el('div', null, 'row');
-  buttons.append(again, leave);
+  buttons.append(again);
+  if (onRoom) { // 방장(과 연습)만 모두를 대기방으로 돌릴 수 있습니다
+    const back = el('button', '대기방으로');
+    back.onclick = onRoom;
+    buttons.append(back);
+  }
+  buttons.append(leave);
   box.replaceChildren(el('h2', title), el('p', reward, 'reward'), table, note, buttons);
   return ({ text, voted, able }) => {
     if (note.textContent !== text) note.textContent = text;

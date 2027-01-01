@@ -1,12 +1,14 @@
 // 시작점: 로그인, 로비, 상점, 클래스, 설정, 그리고 화면 보호(확대·새로고침 방지)
-import { ITEMS, CLASSES, SLOTS, levelOf, xpFor } from './data.js?v=7';
-import { createRenderer } from './render.js?v=7';
-import { createBackend } from './net.js?v=7';
-import { createSocial, newIdentity, isCode } from './social.js?v=7';
-import { ICONS } from './icons.js?v=7';
-import { initMatch, startMatch, leaveMatch, leaveRoomNow, notice, updateMatch, drawMatch, openMenu, running, unlockAudio, isTouch, debug } from './match.js?v=7';
-import { MISSIONS, today, daily, dailyKeys } from './missions.js?v=7';
-import { applyLayout, openEditor } from './layout.js?v=7';
+import { ITEMS, CLASSES, SLOTS, levelOf, xpFor } from './data.js?v=8';
+import { createRenderer } from './render.js?v=8';
+import { createBackend } from './net.js?v=8';
+import { createSocial, newIdentity } from './social.js?v=8';
+import { createFriends } from './friends.js?v=8';
+import { createLobby } from './lobby.js?v=8';
+import { ICONS } from './icons.js?v=8';
+import { initMatch, startMatch, leaveMatch, leaveRoomNow, notice, updateMatch, drawMatch, openMenu, running, unlockAudio, isTouch, debug } from './match.js?v=8';
+import { MISSIONS, today, daily, dailyKeys } from './missions.js?v=8';
+import { applyLayout, openEditor } from './layout.js?v=8';
 
 const $ = id => document.getElementById(id);
 const el = (tag, text, cls) => {
@@ -27,11 +29,11 @@ for (const node of document.querySelectorAll('[data-icon]')) node.innerHTML = IC
 
 const settings = { sens: 1, volume: .7, assist: true, autofire: false, ...store.get('fps.settings', {}) };
 const net = createBackend();
-let bots = [1, 3, 5, 7].includes(store.get('fps.bots', 3)) ? store.get('fps.bots', 3) : 3;
 let R, images, me = null, shopSlot = 'primary', entering = false;
-const MODES = { dm: '데스매치', round: '5점 내기', team: '2:2 팀전' };
+const MODES = { dm: '데스매치', round: '5점 내기', team: '팀전' };
 let mode = Object.hasOwn(MODES, store.get('fps.mode', 'dm')) ? store.get('fps.mode', 'dm') : 'dm';
-const social = createSocial(onFriendMessage);
+let friends, lobby;
+const social = createSocial((from, m) => friends.onMessage(from, m));
 
 // ═════════════ 로비 ═════════════
 function renderLobby() {
@@ -52,6 +54,7 @@ function renderLobby() {
   renderMissions();
   renderShop();
   renderClasses();
+  friends.badge();
   $('myCode').textContent = social.code || p.identity?.code || '만드는 중';
 }
 
@@ -65,20 +68,13 @@ function renderMissions() {
     row.append(el('span', `${m.name} ${have}/${m.goal}`), el('b', done ? '완료' : `+${m.coins} 코인`), bar);
     return row;
   });
-  $('missions').replaceChildren(el('h2', '오늘의 미션'), ...rows, el('p', '봇 연습에서 한 것은 0.5로 셉니다.', 'note'));
+  $('missions').replaceChildren(el('h2', '오늘의 미션'), ...rows, el('p', 'AI를 상대로 한 것은 0.5로 셉니다.', 'note'));
 }
 
 function renderModes() {
   $('modes').replaceChildren(...Object.entries(MODES).map(([id, name]) => {
     const b = el('button', name, id === mode ? 'on' : '');
     b.onclick = () => { mode = id; store.set('fps.mode', id); renderModes(); };
-    return b;
-  }));
-  // 연습 상대 수. 팀전은 내 편 1, 상대 2로 정해져 있습니다
-  $('botChips').hidden = mode === 'team';
-  $('botChips').replaceChildren(el('span', '연습 봇'), ...[1, 3, 5, 7].map(n => {
-    const b = el('button', `${n}명`, n === bots ? 'on' : '');
-    b.onclick = () => { bots = n; store.set('fps.bots', n); renderModes(); };
     return b;
   }));
 }
@@ -96,7 +92,7 @@ async function renderRooms() {
     $('roomList').replaceChildren(...rooms.map(r => {
       const full = r.n >= r.max, row = el('div', null, 'entry');
       const text = el('div');
-      text.append(el('b', `${r.host || '누군가'}의 방`), el('small', `${MODES[r.mode]}  ${r.n}/${r.max}명  지연 ${r.ping}ms`));
+      text.append(el('b', `${r.host || '누군가'}의 방`), el('small', `${MODES[r.mode]}  ${r.n}/${r.max}명  ${r.playing ? '게임 중' : '대기 중'}  지연 ${r.ping}ms`));
       const b = el('button', full ? '가득 참' : '입장');
       b.disabled = full;
       b.onclick = () => enter('join', r.code);
@@ -109,15 +105,7 @@ async function renderRooms() {
   $('refreshRooms').disabled = false;
 }
 
-// ═════════════ 친구와 1:1 ═════════════
-const buddies = () => me?.profile.buddies ?? [];
-const isFriend = code => buddies().some(b => b.code === code);
-function saveFriend(code, nick) {
-  net.update(p => {
-    p.buddies = [...p.buddies.filter(b => b.code !== code), { code, nick: String(nick).slice(0, 12) || '친구' }];
-  });
-}
-
+// ═════════════ 친구와 알림 ═════════════
 let asking = null;
 // 화면 위에 수락/거절 창을 띄웁니다
 function ask(text) {
@@ -131,67 +119,27 @@ function ask(text) {
     navigator.vibrate?.(80);
   });
 }
-
-async function onFriendMessage(from, m) {
-  if (!me) return { ok: false };
-  const nick = me.profile.nick;
-  if (m.kind === 'ping') return { ok: true, nick, busy: running() };
-  if (m.kind === 'request') {
-    const ok = isFriend(from) || await ask(`${m.nick}님의 친구 요청`);
-    if (ok) { saveFriend(from, m.nick); renderFriends(false); }
-    return { ok, nick };
-  }
-  if (m.kind === 'challenge') { // 친구가 아닌 사람의 신청은 받지 않습니다
-    const friend = buddies().find(b => b.code === from);
-    if (!friend || !/^[A-Z0-9]{4}$/.test(m.room)) return { ok: false };
-    const ok = await ask(`${friend.nick}님의 1:1 신청`);
-    if (ok) setTimeout(() => { if (running()) leaveMatch(); enter('join', m.room); }, 100);
-    return { ok, nick };
-  }
-  return { ok: false };
+// 지금 보고 있는 화면에 짧게 알립니다
+function tell(text) {
+  if (running()) notice(text);
+  else if (lobby.isOpen) lobby.note(text);
+  else $('lobbyMsg').textContent = text;
 }
-
-// 친구 추가를 요청하고 결과를 짧은 말로 돌려줍니다
-async function addFriend(raw) {
-  const code = String(raw).trim().toUpperCase();
-  if (!isCode(code)) return '코드는 8자리입니다';
-  if (code === social.code) return '내 코드입니다';
-  if (isFriend(code)) return '이미 친구입니다';
-  const reply = await social.send(code, { kind: 'request', nick: me.profile.nick }, 30000);
-  if (!reply) return '지금 접속해 있지 않습니다';
-  if (!reply.ok) return '거절되었습니다';
-  saveFriend(code, reply.nick);
-  renderFriends(false);
-  return '친구가 되었습니다';
-}
-
 async function challenge(buddy, status) {
   status.textContent = '확인 중…';
   if (!await social.send(buddy.code, { kind: 'ping', nick: me.profile.nick })) { status.textContent = '접속해 있지 않습니다'; return; }
   const room = await enter('duel');
   if (!room) return;
-  notice(`${buddy.nick}님에게 1:1을 신청했습니다`);
+  tell(`${buddy.nick}님에게 1:1을 신청했습니다`);
   const reply = await social.send(buddy.code, { kind: 'challenge', nick: me.profile.nick, room: room.code }, 30000);
-  notice(reply?.ok ? `${buddy.nick}님이 수락했습니다` : `${buddy.nick}님이 받지 않았습니다`);
+  tell(reply?.ok ? `${buddy.nick}님이 수락했습니다` : `${buddy.nick}님이 받지 않았습니다`);
 }
-
-function renderFriends(check = true) {
-  if (!me) return;
-  $('friendList').replaceChildren(...buddies().map(b => {
-    const row = el('div', null, 'entry'), text = el('div'), status = el('small', check ? '접속 확인 중…' : '');
-    text.append(el('b', b.nick), status);
-    const duel = el('button', '1:1 신청', 'duel');
-    duel.onclick = () => challenge(b, status);
-    const del = el('button', '삭제');
-    del.onclick = () => { if (confirm(`${b.nick}님을 친구 목록에서 지울까요?`)) { net.update(p => { p.buddies = p.buddies.filter(x => x.code !== b.code); }); renderFriends(false); } };
-    row.append(text, duel, del);
-    if (check) social.send(b.code, { kind: 'ping', nick: me.profile.nick }).then(r => {
-      status.textContent = r ? (r.busy ? '게임 중' : '접속 중') : '오프라인';
-      status.className = r ? 'online' : '';
-    });
-    return row;
-  }));
-  if (!buddies().length) $('friendList').append(el('p', '아직 친구가 없습니다. 친구의 코드를 넣거나, 게임 중 메뉴에서 추가하세요.', 'note'));
+// 초대를 받아들이면 하던 것을 끝내고 그 방으로 갑니다
+function joinInvited(code) {
+  friends.closeChat();
+  if (running()) leaveMatch();
+  else if (lobby.isOpen) { lobby.room?.leave(); lobby.close(); onExit(''); }
+  enter('join', code);
 }
 
 async function startSocial() {
@@ -203,6 +151,7 @@ async function startSocial() {
     }
     await social.start(me.profile.identity);
     $('myCode').textContent = social.code;
+    friends.sync();
   } catch { $('myCode').textContent = me?.profile.identity?.code ?? '연결 실패'; }
 }
 
@@ -242,7 +191,7 @@ function renderShop() {
       const bar = el('div', null, 'bar'), fill = el('i');
       fill.style.width = `${100 * have / need}%`;
       bar.append(fill);
-      card.append(el('p', stat === 'dmg' ? `누적 피해 ${need}을 주면 해금 (봇 연습은 0.5)` : `맵 가운데 조각 ${need}개를 모으면 해금 (봇 연습은 0.5)`, 'lock'), bar);
+      card.append(el('p', stat === 'dmg' ? `누적 피해 ${need}을 주면 해금 (AI 상대는 0.5)` : `맵 가운데 조각 ${need}개를 모으면 해금 (AI 상대는 0.5)`, 'lock'), bar);
     } else if (lv < w.level) { button.textContent = `Lv.${w.level}에 구매 가능`; button.disabled = true; }
     else {
       button.className = 'price';
@@ -304,7 +253,7 @@ function openTab(name) {
   for (const b of $('tabs').children) b.classList.toggle('on', b.dataset.tab === name);
   for (const page of document.querySelectorAll('[data-page]')) page.hidden = page.dataset.page !== name;
   if (name === 'rooms') renderRooms();
-  if (name === 'friends') { renderFriends(); renderRanks(); }
+  if (name === 'friends') { friends.render(); renderRanks(); }
 }
 
 // 새로고침되거나 꺼졌을 때 하던 방으로 돌아갈 수 있게 합니다
@@ -327,10 +276,11 @@ function goLobby(message = '') {
   renderResume();
 }
 
-// ═════════════ 입장 ═════════════
+// ═════════════ 입장: 대기방 → 경기 ═════════════
 let wakeLock = null, heartbeat = null;
+const inside = () => running() || !!lobby?.isOpen;
 async function enter(kind, code) {
-  if (entering || running() || !me) return null;
+  if (entering || inside() || !me) return null;
   entering = true;
   unlockAudio();
   $('lobbyMsg').textContent = '접속 중…';
@@ -358,23 +308,29 @@ async function enter(kind, code) {
     document.activeElement?.blur();
     $('lobbyMsg').textContent = '';
     show('lobby', false);
-    startMatch(room, { mode, bots });
     history.pushState({ match: true }, ''); // 뒤로 가기로 나가지지 않게
     if (room) {
       const save = () => store.set('fps.resume', { code: room.code, at: Date.now() });
       save();
+      clearInterval(heartbeat);
       heartbeat = setInterval(save, 5000);
     }
     navigator.wakeLock?.request('screen').then(l => { wakeLock = l; }, () => {});
     if (isTouch) document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).catch(() => {});
-    checkRotation();
+    lobby.open(room, { mode, isDuel: room ? room.info.max === 2 : false });
     return room;
   } catch (e) {
     $('lobbyMsg').textContent = e.message;
     return null;
   } finally { entering = false; }
 }
+function begin(room, setup) {
+  friends.closeChat();
+  startMatch(room, setup);
+  checkRotation();
+}
 
+// 방에서 완전히 나왔을 때
 function onExit(message) {
   clearInterval(heartbeat);
   store.set('fps.resume', null);
@@ -382,6 +338,11 @@ function onExit(message) {
   if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
   show('rotate', false);
   goLobby(message);
+}
+// 경기를 마치고 대기방으로 돌아왔을 때
+function onRoom(room) {
+  show('rotate', false);
+  lobby.open(room, { again: true });
 }
 
 let portraitOK = false;
@@ -404,7 +365,9 @@ function guard() {
     const x = e.touches[0].clientX - start[0], y = e.touches[0].clientY - start[1];
     if (Math.hypot(x, y) > 10) moved = true;
     if (e.target.closest?.('input[type=range]')) return;
-    const box = e.target.closest?.('.scroll');
+    let box = e.target.closest?.('.scroll');
+    // 안쪽에 더 넘길 것이 없으면 바깥의 스크롤 영역을 찾습니다
+    while (box && box.scrollHeight <= box.clientHeight + 1) box = box.parentElement?.closest('.scroll');
     // 스크롤 영역 밖이거나, 끝에서 더 당기는 동작(새로고침)은 막습니다
     const pulling = box && ((y > 0 && box.scrollTop <= 0) || (y < 0 && box.scrollTop + box.clientHeight >= box.scrollHeight - 1));
     if (e.cancelable && (e.touches.length > 1 || !box || pulling)) stop(e);
@@ -420,10 +383,10 @@ function guard() {
     }
   }, { passive: false });
 
-  addEventListener('beforeunload', e => { if (running()) { e.preventDefault(); e.returnValue = ''; } });
-  addEventListener('popstate', () => { if (running()) { history.pushState({ match: true }, ''); openMenu(true); } });
+  addEventListener('beforeunload', e => { if (inside()) { e.preventDefault(); e.returnValue = ''; } });
+  addEventListener('popstate', () => { if (inside()) { history.pushState({ match: true }, ''); if (running()) openMenu(true); } });
   addEventListener('keydown', e => {
-    if (running() && (e.code === 'F5' || ((e.ctrlKey || e.metaKey) && e.code === 'KeyR'))) stop(e);
+    if (inside() && (e.code === 'F5' || ((e.ctrlKey || e.metaKey) && e.code === 'KeyR'))) stop(e);
   });
 }
 
@@ -466,7 +429,7 @@ function bindMenus() {
   $('addFriend').onclick = async () => {
     $('addFriend').disabled = true;
     $('friendMsg').textContent = '상대가 수락하기를 기다리는 중…';
-    $('friendMsg').textContent = await addFriend($('friendCode').value);
+    $('friendMsg').textContent = await friends.add($('friendCode').value);
     $('addFriend').disabled = false;
   };
   $('toastYes').onclick = () => asking?.(true);
@@ -537,23 +500,32 @@ function main() {
   images = R.thumbnails();
   addEventListener('resize', () => { R.resize(); applyLayout(); checkRotation(); });
   addEventListener('orientationchange', () => setTimeout(() => { scrollTo(0, 0); R.resize(); applyLayout(); checkRotation(); }, 300));
-  initMatch({ net, R, settings, images, user: () => me, onExit, isFriend, addFriend });
+  friends = createFriends({ net, social, user: () => me, app: { busy: running, notice: tell, ask, join: joinInvited, duel: challenge } });
+  lobby = createLobby({ net, user: () => me, store, onStart: begin, onLeave: onExit, friends: () => friends.buddies(), invite: friends.invite });
+  initMatch({ net, R, settings, images, user: () => me, onExit, onRoom, isFriend: friends.isFriend, addFriend: friends.add });
   bindMenus();
   applyLayout();
   net.onUser((user, statsOnly) => {
     me = user;
-    if (statsOnly) { if (!running()) renderLobby(); return; }
+    if (statsOnly) { if (!inside()) renderLobby(); else lobby.refresh(); return; }
     if (user) { goLobby(); startSocial(); }
     else {
       social.stop();
+      friends.closeChat();
       if (running()) leaveMatch();
+      if (lobby.isOpen) { lobby.room?.leave(); lobby.close(); }
       show('lobby', false);
       show('auth', true);
       $('authMsg').textContent = '';
     }
   });
-  addEventListener('pagehide', () => { leaveRoomNow(); social.stop(); });
-  addEventListener('pageshow', e => { if (e.persisted) { if (running()) leaveMatch(); startSocial(); } });
+  addEventListener('pagehide', () => { leaveRoomNow(); lobby.room?.leave(); social.stop(); });
+  addEventListener('pageshow', e => {
+    if (!e.persisted) return;
+    if (running()) leaveMatch();
+    else if (lobby.isOpen) { lobby.close(); onExit(''); }
+    startSocial();
+  });
   requestAnimationFrame(loop);
 }
 
@@ -565,5 +537,5 @@ catch (e) {
 
 // 내 컴퓨터에서 시험할 때만 쓰는 확인용 창구
 if (debug) {
-  window.__test = { get game() { return debug.game; }, get me() { return me; }, debug, images: () => images, social };
+  window.__test = { get game() { return debug.game; }, get me() { return me; }, get lobby() { return lobby; }, get friends() { return friends; }, debug, images: () => images, social };
 }

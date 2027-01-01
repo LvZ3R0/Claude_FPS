@@ -1,6 +1,6 @@
 // 심판: 아이템이 놓이고 주워지는 것, 경기의 시작·라운드·끝, 팀, 리매치를 판정합니다.
 // 온라인에서는 방장의 기기에서만 돌아가고, 결과를 모두에게 알려 줍니다.
-import { DROPS, LOOT_TABLE, LOOT_SPOTS, SHARD, ROUND } from './data.js?v=7';
+import { DROPS, LOOT_TABLE, SHARD, ROUND, mapOf } from './data.js?v=8';
 
 export const WIN_SCORE = 5, ROUND_LIMIT = 90;
 const COUNT_MS = 3000, END_MS = 6000, OVER_MS = 10000, RESPAWN_MS = 25000, DROP_MS = 30000;
@@ -10,14 +10,17 @@ function roll() {
   for (const [k, w] of LOOT_TABLE) if ((r -= w) < 0) return k;
   return LOOT_TABLE[0][0];
 }
-export const emptyMatch = (game = 0) => ({ phase: 'wait', game, round: 0, scores: {}, until: 0, winner: null, roster: [], teams: {}, seats: [], votes: [], out: [] });
+export const emptyMatch = (game = 0) => ({ phase: 'wait', game, round: 0, scores: {}, until: 0, winner: null, roster: [], teams: {}, seats: [], votes: [] });
+export const isBot = id => String(id).startsWith('bot'); // AI 의 아이디는 bot0, bot1…
 // 점수를 함께 쌓는 편. 팀전이면 팀, 아니면 각자
 export const sideOf = (mode, match, id) => (mode === 'team' ? `t${match?.teams[id] ?? 0}` : id);
 
-export function createReferee(mode, saved, solo = false) {
+// solo = 혼자 하는 봇 연습, map = 맵 이름, teams = 대기방에서 정한 팀
+export function createReferee(mode, saved, { solo = false, map, teams } = {}) {
+  const { loot: LOOT_SPOTS, shard: SHARD_AT } = mapOf(map);
   const rounds = mode !== 'dm', need = rounds ? 2 : 1; // 시작에 필요한 인원
   let loot = Array.isArray(saved?.loot) ? saved.loot.map(x => ({ ...x })) : [];
-  let match = saved?.match ? structuredClone(saved.match) : emptyMatch();
+  let match = saved?.match ? structuredClone(saved.match) : { ...emptyMatch(), teams: { ...teams } };
   let nextId = loot.reduce((a, x) => Math.max(a, x.id), 0) + 1;
   let changed = true;
   const spotAt = LOOT_SPOTS.map(() => 0); // 다시 나올 시각
@@ -55,13 +58,13 @@ export function createReferee(mode, saved, solo = false) {
       changed = true;
     }
   }
-  // 새 경기 전에 한쪽으로 치우친 팀을 맞춥니다
+  // 한 팀이 비었거나, 대기방에서 정하지 않았는데 치우쳤으면 맞춥니다
   function balance(list) {
     if (mode !== 'team') return;
     for (;;) {
       const team = [0, 1].map(t => list.filter(p => match.teams[p.id] === t));
       const big = team[0].length >= team[1].length ? 0 : 1;
-      if (team[big].length - team[1 - big].length < 2) return;
+      if (team[big].length - team[1 - big].length < 2 || (teams && team[1 - big].length)) return;
       match.teams[team[big].at(-1).id] = 1 - big;
     }
   }
@@ -74,7 +77,7 @@ export function createReferee(mode, saved, solo = false) {
     phase('count', COUNT_MS, now);
   }
   function startGame(now, list) {
-    match = { ...emptyMatch(match.game + 1), teams: match.teams, out: match.out };
+    match = { ...emptyMatch(match.game + 1), teams: match.teams };
     balance(list);
     resetShard();
     if (rounds) return startRound(now);
@@ -82,22 +85,17 @@ export function createReferee(mode, saved, solo = false) {
     phase('live', ROUND * 1000, now);
   }
   function waitAgain() {
-    match = { ...emptyMatch(match.game), teams: match.teams, out: match.out };
+    match = { ...emptyMatch(match.game), teams: match.teams };
     changed = true;
   }
   function finish(now, list) {
     match.seats = list.map(p => p.id);
     match.votes = [];
-    match.out = [];
     phase('over', OVER_MS, now);
   }
 
-  function advance(now, players) {
-    if (match.out.length) { // 리매치를 누르지 않은 사람이 다 나가면 명단을 지웁니다
-      const left = match.out.filter(id => players.some(p => p.id === id));
-      if (left.length !== match.out.length) { match.out = left; changed = true; }
-    }
-    const here = players.filter(p => !match.out.includes(p.id)), n = here.length;
+  function advance(now, here) {
+    const n = here.length;
     assignTeams(here);
     if ((match.phase === 'count' || (rounds && match.phase === 'live')) && n < need) return waitAgain(); // 상대가 모두 나감
     if (match.phase === 'wait') {
@@ -121,16 +119,10 @@ export function createReferee(mode, saved, solo = false) {
       if (match.winner && match.scores[match.winner] >= WIN_SCORE) finish(now, here);
       else if (n >= need) startRound(now);
       else waitAgain();
-    } else { // 경기 끝: 리매치를 기다립니다
-      const seated = here.filter(p => match.seats.includes(p.id));
+    } else { // 경기 끝: 사람이 모두 리매치를 누르면 다시. 아니면 방장이 대기방으로 돌립니다
+      const seated = here.filter(p => !isBot(p.id) && match.seats.includes(p.id));
       const agreed = seated.filter(p => match.votes.includes(p.id));
-      if (solo) { if (agreed.length) startGame(now, here); return; } // 연습은 누를 때까지 기다림
-      if (agreed.length && agreed.length === seated.length && n >= need) return startGame(now, here);
-      if (now < match.until) return;
-      match.out = seated.filter(p => !match.votes.includes(p.id)).map(p => p.id);
-      const stay = here.filter(p => !match.out.includes(p.id));
-      if (stay.length >= need) startGame(now, stay);
-      else waitAgain();
+      if (agreed.length && agreed.length === seated.length && (solo || n >= need)) startGame(now, here);
     }
   }
 
@@ -146,9 +138,9 @@ export function createReferee(mode, saved, solo = false) {
         if (spotAt[i] && t >= spotAt[i]) { spotAt[i] = 0; add(roll(), [...p], i); }
       });
       // 온라인에서는 둘 이상일 때만 나옵니다 (혼자 방을 열고 모으지 못하게)
-      if (shardAt && t >= shardAt && match.phase === 'live' && (solo || players.length >= 2)) {
+      if (shardAt && t >= shardAt && match.phase === 'live' && (solo || players.length >= 2)) { // 사람이든 AI 든
         shardAt = 0;
-        add('shard', [...SHARD.at]);
+        add('shard', [...SHARD_AT]);
       }
       const was = changed;
       changed = false;

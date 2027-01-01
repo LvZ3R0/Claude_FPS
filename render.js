@@ -1,5 +1,5 @@
 // 3D 그리기 (WebGL). 지도·캐릭터·무기를 모두 작은 상자를 쌓아 만듭니다.
-import { MAP, HALF, CLASSES, ITEMS, DROPS } from './data.js?v=7';
+import { MAPS, HALF, CLASSES, ITEMS, DROPS } from './data.js?v=8';
 
 // ── 4x4 행렬 (열 우선) ──
 export function mul(...ms) {
@@ -44,6 +44,9 @@ export const MODELS = {
   medkit: [[0, 0, 0, .34, .26, .12, WHITE], [0, 0, .065, .18, .06, .01, CORAL], [0, 0, .065, .06, .18, .01, CORAL], [0, .16, 0, .14, .05, .04, DARK]],
   bandage: [[0, 0, 0, .24, .15, .15, WHITE], [0, 0, 0, .07, .16, .16, CORAL], [.14, -.04, 0, .1, .04, .14, WHITE]],
   drink: [[0, 0, 0, .14, .28, .14, TEALC], [0, 0, 0, .15, .09, .15, AMBER], [0, .16, 0, .11, .03, .11, STEEL]],
+  molotov: [[0, -.02, 0, .12, .22, .12, [.25, .55, .35]], [0, .13, 0, .06, .1, .06, [.25, .55, .35]], [0, .21, 0, .07, .08, .05, WHITE], [.015, .27, 0, .05, .06, .04, AMBER], [0, -.03, .065, .09, .09, .01, CORAL]],
+  mine: [[0, 0, 0, .3, .08, .3, DARK], [0, .06, 0, .18, .05, .18, OLIVE], [0, .1, 0, .06, .04, .06, CORAL], [.15, 0, 0, .04, .03, .1, AMBER], [-.15, 0, 0, .04, .03, .1, AMBER], [0, 0, .15, .1, .03, .04, AMBER], [0, 0, -.15, .1, .03, .04, AMBER]],
+  wall: [[0, 0, 0, .34, .24, .07, [.3, .55, .8]], [0, 0, .04, .3, .03, .01, WHITE], [-.19, 0, 0, .05, .3, .1, DARK], [.19, 0, 0, .05, .3, .1, DARK], [0, .15, 0, .12, .05, .06, AMBER]],
   helmet: [[0, .05, 0, .3, .16, .32, OLIVE], [0, .15, 0, .22, .05, .24, OLIVE], [0, -.04, .02, .34, .05, .36, DARK]],
   vest: [[0, 0, 0, .3, .32, .14, DARK], [0, -.02, -.08, .22, .18, .03, OLIVE], [-.11, .21, 0, .08, .1, .13, DARK], [.11, .21, 0, .08, .1, .13, DARK]],
   boots: [[-.09, 0, .04, .12, .2, .14, CORAL], [-.09, -.08, -.07, .12, .08, .12, CORAL], [.09, 0, .04, .12, .2, .14, CORAL], [.09, -.08, -.07, .12, .08, .12, CORAL], [-.09, -.13, 0, .13, .03, .27, WHITE], [.09, -.13, 0, .13, .03, .27, WHITE]],
@@ -133,7 +136,7 @@ export function createRenderer(canvas) {
 
   // 카메라를 잡고 지도를 그립니다. shift 는 화면에서 장면을 밀어 놓는 값(로비용)
   let skyKey = '';
-  r.scene = ({ eye, yaw, pitch, fov, roll = 0, shift = [0, 0] }) => {
+  r.scene = ({ eye, yaw, pitch, fov, roll = 0, shift = [0, 0], map = MAPS.yard }) => {
     const view = mul(RZ(-roll), RX(-pitch), RY(-yaw), T(-eye[0], -eye[1], -eye[2]));
     const vp = mul(T(shift[0], shift[1], 0), perspective(fov, r.aspect, .08, 160), view);
     const horizon = Math.round(50 * (1 - shift[1]) + 50 * Math.tan(pitch) / Math.tan(fov / 2));
@@ -146,12 +149,12 @@ export function createRenderer(canvas) {
     gl.uniformMatrix4fv(U.vp, false, vp);
     gl.uniform1f(U.fog, 1);
     gl.uniform1f(U.grid, 1);
-    box(T(0, -.5, 0), [HALF * 2 + 1, 1, HALF * 2 + 1], [.62, .53, .47]);
+    box(T(0, -.5, 0), [HALF * 2 + 1, 1, HALF * 2 + 1], map.ground);
     gl.uniform1f(U.grid, 0);
     // 경기장 바닥 표시
     for (const [x, z, c] of [[-30, -30, TEALC], [30, 30, CORAL], [-30, 30, AMBER], [30, -30, [.4, .5, .9]]])
       box(T(x, .01, z), [4, .02, 4], c, { edge: .08 });
-    for (const b of MAP) {
+    for (const b of map.boxes) {
       const size = b.max.map((v, i) => v - b.min[i]);
       const c = b.min.map((v, i) => v + size[i] / 2);
       box(T(...c), size, b.color, { edge: b.wood ? .09 : 0 });
@@ -161,7 +164,7 @@ export function createRenderer(canvas) {
     for (let i = 0; i < 40; i++) {
       const a = i / 40 * Math.PI * 2, far = 52 + (i * 7 % 11), h = 6 + (i * 13 % 11);
       const x = Math.cos(a) * far, z = Math.sin(a) * far;
-      box(T(x, h / 2, z), [4.5, h, 4.5], [.36, .3, .48]);
+      box(T(x, h / 2, z), [4.5, h, 4.5], map.skyline);
       if (i % 2) box(T(x * .93, h - 1.5, z * .93), [.8, .8, .8], AMBER, { flat: 1 });
     }
     return vp;
@@ -218,11 +221,32 @@ export function createRenderer(canvas) {
       part(T(0, 1.68 + low, .26), [.56, .5, .08], shade);
       part(T(0, 1.58 + low, -.24), [.5, .22, .03], DARK);
       part(T(0, .98 + low, .27), [.56, .86, .05], shade);
+    } else if (p.cls === 'chrono') {
+      part(T(0, hy - .02, 0), [.54, .12, .52], shade);
+      part(T(0, hy + .1, -.24), [.22, .22, .05], [1, .85, .4], { flat: 1 });
+      part(T(0, ty + .06, -.22), [.24, .24, .04], [1, .85, .4], { flat: 1 });
+      part(T(0, ty + .1, -.245), [.03, .1, .01], DARK);
+      part(T(0, ty, .28), [.34, .5, .14], METAL, { edge: .1 });
+    } else if (p.cls === 'shock') {
+      part(T(0, hy, 0), [.56, .14, .54], DARK);
+      for (const x of [-.3, .3]) {
+        part(T(x, hy + .14, 0), [.06, .24, .06], METAL);
+        part(T(x, hy + .3, 0), [.11, .11, .11], [.55, .95, 1], { flat: 1 });
+        part(T(x * 1.5, 1.36 + low, 0), [.24, .2, .46], METAL, { edge: .1 });
+      }
+      part(T(0, ty + .05, -.215), [.2, .2, .03], [.55, .95, 1], { flat: 1 });
+    } else if (p.cls === 'grappler') {
+      part(T(0, hy - .01, 0), [.54, .14, .52], shade);
+      part(T(0, 1.75 + low, -.265), [.46, .12, .05], [.35, .8, .9], { flat: 1 });
+      part(T(-.42, 1.18 + low, -.2), [.2, .2, .5], DARK, { edge: .1 });
+      part(T(-.42, 1.18 + low, -.5), [.06, .06, .16], AMBER);
+      part(T(0, ty, .27), [.4, .46, .14], WOODC, { edge: .1 });
     } else {
       part(T(0, 1.9 + low, 0), [.52, .09, .5], shade);
       part(T(.1, 1.9 + low, .34), [.1, .06, .26], CORAL);
       part(T(0, 1.4 + low, 0), [.5, .08, .46], CORAL);
     }
+    if (p.rg) for (const x of [-.42, .42]) part(T(x, 1.5 + low, .1), [.1, .5, .1], [1, .45, .05], { flat: 1 }); // 광폭화 중
     if (p.mark) part(T(0, 2.3 + low, 0), [.18, .18, .18], p.mark, { flat: 1, edge: .08 }); // 팀 표시
     if (p.gear?.[0]) { // 헬멧
       part(T(0, 2 + low, 0), [.6, .18, .6], OLIVE, { edge: .06 });
@@ -243,7 +267,7 @@ export function createRenderer(canvas) {
       box(T(x, y + 3, z), [.12, 6, .12], [.72, .5, 1], { flat: 1, alpha: .45 });
     }
     box(T(x, y + .03, z), [.8, .05, .8], type === 'shard' ? [.72, .5, 1] : GLOW[type] || WHITE, { flat: 1, edge: .1 });
-    const size = type === 'weapon' ? 1.1 : 1.7;
+    const size = type === 'weapon' ? 1.1 : item.k === 'mine' || item.k === 'wall' ? 1.4 : 1.7;
     r.parts(mul(T(x, y + .55 + Math.sin(time * 2 + item.id) * .07, z), RY(time * 1.6 + item.id), S(size, size, size)), item.k, { edge: .04 });
   };
 
