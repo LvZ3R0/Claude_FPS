@@ -1,5 +1,5 @@
 // 경기 결과 화면과 라운드 사이 보상
-import { DROPS } from './data.js?v=11';
+import { DROPS, PERKS } from './data.js?v=12';
 
 const el = (tag, text, cls) => {
   const n = document.createElement(tag);
@@ -35,7 +35,22 @@ export function renderPicks(box, offer, chosen, images, onPick) {
   });
   const row = el('div', null, 'row');
   row.append(...cards);
+  box.className = 'panel';
   box.replaceChildren(el('p', '다음 라운드에 가져갈 것을 고르세요'), row);
+}
+
+// 생존 모드: 웨이브 사이에 강화를 하나 고릅니다. 누르면 바로 적용되고 창은 닫힙니다
+export function renderPerks(box, offer, have, onPick, headline) {
+  const cards = offer.map((k, i) => {
+    const b = el('button', null, 'pick perk');
+    b.append(el('kbd', i + 1), el('b', have[k] ? `${PERKS[k].name} ${have[k] + 1}단계` : PERKS[k].name), el('span', PERKS[k].desc));
+    b.onclick = () => onPick(i);
+    return b;
+  });
+  const row = el('div', null, 'row');
+  row.append(...cards);
+  box.className = 'panel perks'; // 조준점과 알림을 가리지 않는 자리에 둡니다
+  box.replaceChildren(el('p', headline), row);
 }
 
 // 한 번 만들고, 돌려주는 함수로 안내 문구와 버튼만 갱신합니다

@@ -1,12 +1,13 @@
 // 상대가 "너를 맞혔다"고 보낸 내용을 내 기기에서 한 번 더 확인합니다.
 // 무기 위력·연사 속도·거리·벽을 벗어난 공격은 무시합니다.
-import { ITEMS, MINE } from './data.js?v=11';
+import { ITEMS, MINE } from './data.js?v=12';
 
 const finite3 = v => Array.isArray(v) && v.length === 3 && v.every(Number.isFinite);
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 const maxDamage = w => (w.melee ? w.dmg * 2 * 1.5 : w.dmg * (w.pellets || 1) * (w.scope ? 2 : 1.6)) + 1;
 
-export function createGuard(canSee, canPierce = canSee) {
+// boost = 생존 모드의 강화(화력·정밀)를 감안해 피해 한도를 늘리는 배율 (상대는 AI 뿐입니다)
+export function createGuard(canSee, canPierce = canSee, boost = 1) {
   const tokens = new Map(), threw = new Map(), mines = new Map(), trail = [];
   // 정해진 간격보다 자주 오면 거절. 통신이 몰려 올 수 있어 여유를 둡니다
   function paced(key, gap, burst) {
@@ -29,7 +30,7 @@ export function createGuard(canSee, canPierce = canSee) {
     shot(e, hit, sender, me) {
       const w = ITEMS[e.w];
       if (!w || w.slot === 'util' || !sender || !finite3(e.o) || !finite3(e.e)) return false;
-      if (!paced(`${e.from}:${e.w}`, w.gap * .7, 6)) return false;
+      if (!paced(`${e.from}:${e.w}`, w.gap / (w.burst || 1) * .7, 6)) return false;
       if (dist(e.o, [sender.pos[0], sender.pos[1] + 1.4, sender.pos[2]]) > 9) return false; // 엉뚱한 곳에서 쏨
       return !hit || this.reaches(e, hit, sender, me, [...trail.map(x => x.p), me.pos]);
     },
@@ -37,7 +38,7 @@ export function createGuard(canSee, canPierce = canSee) {
     reaches(e, hit, sender, target, spots = [target.pos]) {
       const w = ITEMS[e.w];
       if (!w || w.slot === 'util' || !sender || !finite3(e.o)) return false;
-      if (!Number.isFinite(hit.dmg) || hit.dmg < 0 || hit.dmg > maxDamage(w)) return false;
+      if (!Number.isFinite(hit.dmg) || hit.dmg < 0 || hit.dmg > maxDamage(w) * boost) return false;
       // 광전사는 달려들며 치므로 거리를 더 넉넉히 봅니다
       const reach = w.melee ? w.range + 3.5 + (sender.cls === 'berserker' ? 8 : 0) : w.range ? w.range + 6 : 110;
       if (dist(sender.pos, target.pos) > reach) return false;
@@ -55,10 +56,10 @@ export function createGuard(canSee, canPierce = canSee) {
         const list = mines.get(e.from) ?? [], i = list.findIndex(m => dist(m, e.p) < 1.5);
         if (i < 0) return false;
         list.splice(i, 1);
-        return !hit || (Number.isFinite(hit.dmg) && hit.dmg >= 0 && hit.dmg <= MINE.max + 1 && dist(e.p, me.pos) < 8);
+        return !hit || (Number.isFinite(hit.dmg) && hit.dmg >= 0 && hit.dmg <= (MINE.max + 1) * boost && dist(e.p, me.pos) < 8);
       }
       if (performance.now() - (threw.get(e.from) ?? -1e9) > 5000 || !paced(`${e.from}:boom`, .5, 2)) return false;
-      return !hit || (Number.isFinite(hit.dmg) && hit.dmg >= 0 && hit.dmg <= 121 && dist(e.p, me.pos) < 9);
+      return !hit || (Number.isFinite(hit.dmg) && hit.dmg >= 0 && hit.dmg <= 121 * boost && dist(e.p, me.pos) < 9);
     },
     noteMine(from, p) {
       if (!finite3(p) || !paced(`${from}:mine`, 1, 3)) return false;

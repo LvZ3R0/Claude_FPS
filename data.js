@@ -16,13 +16,20 @@ export const ITEMS = {
   shotgun:  { slot: 'primary', name: '산탄총', price: 700, level: 2, dmg: 12, pellets: 8, gap: .8, mag: 6, reload: 2.2, spread: .065, recoil: .055, zoom: 1.15, range: 22, desc: '가까이에서 한 방' },
   sniper:   { slot: 'primary', name: '저격총', price: 1500, level: 4, dmg: 85, gap: 1.25, mag: 5, reload: 2.6, spread: .06, recoil: .07, zoom: 4, scope: true, desc: '조준경으로 멀리서' },
   lmg:      { slot: 'primary', name: '중기관총', price: 2000, level: 6, dmg: 20, gap: .09, mag: 80, reload: 3.8, spread: .022, recoil: .013, zoom: 1.35, auto: true, speed: .86, desc: '탄이 많고 무겁습니다' },
+  burst:    { slot: 'primary', name: '점사 소총', price: 1200, level: 3, dmg: 26, burst: 3, burstGap: .065, gap: .42, mag: 30, reload: 2, spread: .008, recoil: .013, zoom: 1.7, desc: '한 번 누르면 3발이 나갑니다. 정확합니다' },
+  dmr:      { slot: 'primary', name: '지정사수 소총', price: 1700, level: 5, dmg: 44, head: 1.8, gap: .26, mag: 12, reload: 2.3, spread: .009, recoil: .032, zoom: 2.4, desc: '누를 때마다 한 발. 먼 거리에 강합니다' },
+  flamer:   { slot: 'primary', name: '화염방사기', price: 2200, level: 7, dmg: 4, head: 1, pellets: 3, gap: .08, mag: 120, reload: 3.4, spread: .12, bloom: 0, recoil: .002, range: 9, heat: 50, cool: 2, zoom: 1.1, auto: true, speed: .95, desc: '9m 안을 태웁니다. 계속 쏘면 과열됩니다' },
+  launcher: { slot: 'primary', name: '유탄 발사기', price: 3500, level: 8, dmg: 90, projectile: 34, radius: 4.5, gap: .9, mag: 4, reload: 3.2, spread: .01, recoil: .06, zoom: 1.2, speed: .9, desc: '부딪히면 터집니다. 가까이 쏘면 나도 다칩니다' },
 
   pistol:   { slot: 'secondary', name: '권총', price: 0, level: 1, dmg: 24, gap: .2, mag: 12, reload: 1.1, spread: .012, recoil: .018, zoom: 1.25, speed: 1.05, desc: '빠른 장전' },
   revolver: { slot: 'secondary', name: '리볼버', price: 600, level: 2, dmg: 48, gap: .45, mag: 6, reload: 1.9, spread: .008, recoil: .045, zoom: 1.4, speed: 1.05, desc: '강한 한 발' },
+  autopistol: { slot: 'secondary', name: '기관권총', price: 900, level: 3, dmg: 13, gap: .065, mag: 22, reload: 1.4, spread: .032, recoil: .011, zoom: 1.2, auto: true, speed: 1.05, desc: '권총 자리에 넣는 연사 무기' },
+  sawed:    { slot: 'secondary', name: '쌍열 산탄총', price: 1100, level: 6, dmg: 9, pellets: 8, gap: .22, mag: 2, reload: 1.6, spread: .095, recoil: .07, zoom: 1.1, range: 14, speed: 1.05, desc: '두 발을 빠르게. 코앞에서 강합니다' },
 
   knife:    { slot: 'melee', name: '단검', price: 0, level: 1, dmg: 55, gap: .42, range: 2.3, melee: true, speed: 1.15, desc: '가장 빠릅니다. 뒤에서 치면 2배' },
   katana:   { slot: 'melee', name: '카타나', price: 900, level: 3, dmg: 70, gap: .55, range: 3.1, melee: true, speed: 1.1, desc: '긴 사거리. 뒤에서 치면 2배' },
   hammer:   { slot: 'melee', name: '전투 망치', price: 1200, level: 5, dmg: 110, gap: 1.0, range: 2.7, melee: true, desc: '느리지만 대부분 한 방' },
+  spear:    { slot: 'melee', name: '창', price: 1600, level: 6, dmg: 65, gap: .68, range: 4.3, melee: true, speed: 1.05, desc: '가장 긴 근접 무기. 뒤에서 치면 2배' },
 
   // 살 수 없고 조건을 채우면 계속 쓸 수 있게 해금되는 무기 (봇 연습은 AI 난이도의 reward 비율로 셉니다)
   minigun:  { slot: 'primary', special: { stat: 'dmg', need: 8000, label: '피해' }, name: '미니건', price: 0, level: 1, dmg: 10, head: 1.3, gap: .06, mag: 150, reload: 4.5, spread: .034, bloom: 0, recoil: .005, spinUp: .8, heat: 45, cool: 2.5, fireSlow: .6, zoom: 1.2, auto: true, speed: .8, desc: '0.8초 돌린 뒤 발사. 45발 쏘면 과열되고, 쏘는 동안 느려집니다' },
@@ -103,6 +110,8 @@ export const DROPS = {
   shard:   { type: 'shard', name: '조각', desc: '모으면 레일건 해금' },
   shotgun: { type: 'weapon', name: '산탄총' }, sniper: { type: 'weapon', name: '저격총' }, lmg: { type: 'weapon', name: '중기관총' },
   revolver: { type: 'weapon', name: '리볼버' }, katana: { type: 'weapon', name: '카타나' }, hammer: { type: 'weapon', name: '전투 망치' },
+  burst: { type: 'weapon', name: '점사 소총' }, dmr: { type: 'weapon', name: '지정사수 소총' }, flamer: { type: 'weapon', name: '화염방사기' }, launcher: { type: 'weapon', name: '유탄 발사기' },
+  autopistol: { type: 'weapon', name: '기관권총' }, sawed: { type: 'weapon', name: '쌍열 산탄총' }, spear: { type: 'weapon', name: '창' },
 };
 // 나오는 비율 (클수록 자주). 무기는 바닥에 나오지 않습니다: 상점에서 사거나 조건을 채워 받습니다
 export const LOOT_TABLE = [['bandage', 18], ['medkit', 7], ['drink', 8], ['frag', 7], ['smoke', 5], ['flash', 5], ['molotov', 5], ['mine', 5], ['wall', 6],
@@ -195,6 +204,38 @@ export const mapOf = id => MAPS[Object.hasOwn(MAPS, id) ? id : 'yard'];
 
 // 좁아지는 구역: 라운드 시작 from초부터 to초까지 담장 안쪽으로 줄어듭니다 (half = 중심에서 경계까지)
 export const ZONE = { from: 35, to: 70, half: 9, dps: 8 };
+// ── 무기 숙련도: 무기별 처치 수. 단계를 넘길 때마다 코인과 그 무기 전용 무늬 ──
+export const MASTERY = { goals: [10, 40, 100, 250], coins: [50, 150, 300, 600], camos: ['forest', 'crimson', 'neon', 'gold'] };
+// 무늬: body = 몸통, metal = 쇠, dark = 어두운 부분. tier = 숙련 단계로 얻음, price = 코인으로 사면 모든 무기에 쓸 수 있음
+export const CAMOS = {
+  forest:   { name: '숲', tier: 1, body: [.36, .5, .24], metal: [.5, .56, .4], dark: [.2, .27, .14] },
+  crimson:  { name: '진홍', tier: 2, body: [.72, .14, .2], metal: [.55, .5, .52], dark: [.3, .07, .1] },
+  neon:     { name: '네온', tier: 3, body: [.1, .95, .85], metal: [.95, .25, .8], dark: [.12, .1, .3] },
+  gold:     { name: '황금', tier: 4, body: [.98, .75, .16], metal: [1, .9, .48], dark: [.56, .38, .06] },
+  sakura:   { name: '벚꽃', price: 1500, body: [1, .68, .8], metal: [1, .9, .93], dark: [.6, .32, .45] },
+  ocean:    { name: '심해', price: 2500, body: [.14, .38, .78], metal: [.45, .85, .92], dark: [.05, .12, .32] },
+  lava:     { name: '용암', price: 4000, body: [.98, .42, .06], metal: [1, .78, .15], dark: [.2, .05, .04] },
+  obsidian: { name: '흑요석', price: 7000, body: [.13, .1, .18], metal: [.62, .42, .92], dark: [.05, .03, .08] },
+  rainbow:  { name: '무지개', price: 15000, rainbow: true, body: [1, .4, .4], metal: [.4, 1, .6], dark: [.3, .3, .8] },
+};
+
+// ── 생존 모드 ──
+// rest = 웨이브 사이 쉬는 시간(초), boss = 몇 웨이브마다 보스, reward = 처치 보상 배율(적이 많이 나와서 낮춥니다), clear = 웨이브를 넘길 때의 보상(웨이브 번호를 곱함)
+export const SURVIVAL = { first: 5, rest: 12, boss: 5, reward: .4, clear: { xp: 20, coins: 12 } };
+// 웨이브 사이에 하나를 고릅니다. 같은 것을 또 고르면 쌓입니다
+export const PERKS = {
+  dmg:    { name: '화력', desc: '주는 피해 +15%' },
+  head:   { name: '정밀', desc: '헤드샷 피해 +25%' },
+  hp:     { name: '튼튼함', desc: '최대 체력 +25, 전부 회복' },
+  armor:  { name: '방어', desc: '받는 피해 -10%' },
+  speed:  { name: '날쌘 발', desc: '이동 속도 +8%' },
+  reload: { name: '빠른 손', desc: '장전 시간 -20%' },
+  mag:    { name: '대용량 탄창', desc: '탄창 +30%' },
+  leech:  { name: '흡수', desc: '처치할 때 체력 +10' },
+  cd:     { name: '집중', desc: '어빌리티 대기 시간 -20%' },
+  life:   { name: '예비 목숨', desc: '쓰러져도 한 번 더 일어섭니다' },
+};
+
 // 개발자 도구 콘솔에서 수치를 바꾸지 못하게 얼립니다
 const freeze = o => { if (o && typeof o === 'object') { Object.values(o).forEach(freeze); Object.freeze(o); } return o; };
-[SLOTS, ITEMS, CLASSES, DROPS, LOOT_TABLE, MAPS, ZONE, SHARD, STEALTH, FIRE, MINE, WALL, WAVE, HOOK, BOT_LEVELS, SLIDE, MOVE].forEach(freeze);
+[SLOTS, ITEMS, CLASSES, DROPS, LOOT_TABLE, MAPS, ZONE, SHARD, STEALTH, FIRE, MINE, WALL, WAVE, HOOK, BOT_LEVELS, SLIDE, MOVE, MASTERY, CAMOS, SURVIVAL, PERKS].forEach(freeze);

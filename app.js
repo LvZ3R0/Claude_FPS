@@ -1,15 +1,15 @@
 // 시작점: 로그인, 로비, 상점, 클래스, 설정, 그리고 화면 보호(확대·새로고침 방지)
-import { ITEMS, CLASSES, SLOTS, levelOf, xpFor } from './data.js?v=11';
-import { CHALLENGES, TIER_COINS, titleName, earnedTitles, tierOf, valueOf } from './feats.js?v=11';
-import { createRenderer } from './render.js?v=11';
-import { createBackend } from './net.js?v=11';
-import { createSocial, newIdentity } from './social.js?v=11';
-import { createFriends } from './friends.js?v=11';
-import { createLobby } from './lobby.js?v=11';
-import { ICONS } from './icons.js?v=11';
-import { initMatch, startMatch, leaveMatch, leaveRoomNow, notice, updateMatch, drawMatch, openMenu, running, unlockAudio, isTouch, debug } from './match.js?v=11';
-import { MISSIONS, today, daily, dailyKeys } from './missions.js?v=11';
-import { applyLayout, openEditor } from './layout.js?v=11';
+import { ITEMS, CLASSES, SLOTS, CAMOS, MASTERY, levelOf, xpFor } from './data.js?v=12';
+import { CHALLENGES, TIER_COINS, titleName, earnedTitles, tierOf, valueOf, masterable, masteryTier, camosFor } from './feats.js?v=12';
+import { createRenderer } from './render.js?v=12';
+import { createBackend } from './net.js?v=12';
+import { createSocial, newIdentity } from './social.js?v=12';
+import { createFriends } from './friends.js?v=12';
+import { createLobby } from './lobby.js?v=12';
+import { ICONS } from './icons.js?v=12';
+import { initMatch, startMatch, leaveMatch, leaveRoomNow, notice, updateMatch, drawMatch, openMenu, running, unlockAudio, isTouch, debug } from './match.js?v=12';
+import { MISSIONS, today, daily, dailyKeys } from './missions.js?v=12';
+import { applyLayout, openEditor } from './layout.js?v=12';
 
 const $ = id => document.getElementById(id);
 const el = (tag, text, cls) => {
@@ -31,7 +31,13 @@ for (const node of document.querySelectorAll('[data-icon]')) node.innerHTML = IC
 const settings = { sens: 1, volume: .7, assist: true, autofire: false, autorun: false, fov: 1, adsSens: 1, cross: '#ffffff', ...store.get('fps.settings', {}) };
 const net = createBackend();
 let R, images, me = null, shopSlot = 'primary', entering = false;
-const MODES = { dm: '데스매치', round: '5점 내기', team: '팀전' };
+const MODES = { dm: '데스매치', round: '5점 내기', team: '팀전', wave: '생존' };
+const MODE_NOTES = { dm: '', round: '', team: '', wave: '친구와 한편이 되어 밀려오는 AI를 버팁니다. 혼자서도 할 수 있습니다.' };
+// 고른 무늬를 입힌 무기 그림
+const picture = id => {
+  const camo = me?.profile.camo[id];
+  return camo ? R.thumbnail(id, camo) : images[id];
+};
 let mode = Object.hasOwn(MODES, store.get('fps.mode', 'dm')) ? store.get('fps.mode', 'dm') : 'dm';
 let friends, lobby;
 const social = createSocial((from, m) => friends.onMessage(from, m));
@@ -49,7 +55,7 @@ function renderLobby() {
 
   $('loadout').replaceChildren(...['primary', 'secondary', 'melee', 'util'].map(slot => {
     const id = p.load[slot], b = el('button');
-    b.append(img(images[id], ''), ITEMS[id].name);
+    b.append(img(picture(id), ''), ITEMS[id].name);
     b.onclick = () => { shopSlot = slot; openTab('shop'); renderShop(); };
     return b;
   }));
@@ -71,7 +77,7 @@ function renderMissions() {
     row.append(el('span', `${m.name} ${have}/${m.goal}`), el('b', done ? '완료' : `+${m.coins} 코인`), bar);
     return row;
   });
-  $('missions').replaceChildren(el('h2', '오늘의 미션'), ...rows, el('p', 'AI를 상대로 한 것은 0.5로 셉니다.', 'note'));
+  $('missions').replaceChildren(el('h2', '오늘의 미션'), ...rows, el('p', 'AI를 상대로 한 것은 난이도에 따라 50·75·100%로 셉니다.', 'note'));
 }
 
 function renderModes() {
@@ -80,6 +86,9 @@ function renderModes() {
     b.onclick = () => { mode = id; store.set('fps.mode', id); renderModes(); };
     return b;
   }));
+  $('modeNote').textContent = MODE_NOTES[mode];
+  $('modeNote').hidden = !MODE_NOTES[mode];
+  $('practice').textContent = mode === 'wave' ? '혼자 하기' : '봇 연습';
 }
 
 // ═════════════ 방 찾기 ═════════════
@@ -161,20 +170,21 @@ async function startSocial() {
 function renderShop() {
   if (!me) return;
   const p = me.profile, lv = levelOf(p.xp);
-  $('shopTabs').replaceChildren(...Object.entries(SLOTS).map(([slot, name]) => {
+  $('shopTabs').replaceChildren(...Object.entries({ ...SLOTS, camo: '무늬' }).map(([slot, name]) => {
     const b = el('button', name, slot === shopSlot ? 'on' : '');
     b.onclick = () => { shopSlot = slot; $('shopMsg').textContent = ''; renderShop(); };
     return b;
   }));
+  if (shopSlot === 'camo') return renderCamos();
   $('shopList').replaceChildren(...Object.entries(ITEMS).filter(([, w]) => w.slot === shopSlot).map(([id, w]) => {
     const owned = p.owned.includes(id), equipped = p.load[w.slot] === id;
     const card = el('div', null, equipped ? 'card on' : 'card');
     const title = el('h3', w.name);
     title.append(el('span', w.mag ? `${w.mag}발` : w.count ? `${w.count}개` : ''));
-    card.append(img(images[id], w.name), title, el('p', w.desc));
+    card.append(img(picture(id), w.name), title, el('p', w.desc));
     const stats = w.slot === 'util' ? []
-      : w.melee ? [['피해', w.dmg / 110], ['속도', .4 / w.gap], ['거리', w.range / 3.2]]
-        : [['피해', w.dmg * (w.pellets || 1) / 96], ['연사', .07 / w.gap], ['거리', w.range ? .2 : w.scope ? 1 : .012 / w.spread * .65]];
+      : w.melee ? [['피해', w.dmg / 110], ['속도', .4 / w.gap], ['거리', w.range / 4.3]]
+        : [['피해', w.dmg * (w.pellets || 1) / 96], ['연사', .07 / (w.gap / (w.burst || 1))], ['거리', w.range ? w.range / 55 : w.scope ? 1 : .012 / w.spread * .65]];
     for (const [name, v] of stats) {
       const row = el('div', null, 'stat'), bar = el('div', null, 'bar'), fill = el('i');
       fill.style.width = `${Math.round(Math.min(1, v) * 100)}%`;
@@ -194,7 +204,7 @@ function renderShop() {
       const bar = el('div', null, 'bar'), fill = el('i');
       fill.style.width = `${100 * have / need}%`;
       bar.append(fill);
-      card.append(el('p', stat === 'dmg' ? `누적 피해 ${need}을 주면 해금 (AI 상대는 0.5)` : `맵 가운데 조각 ${need}개를 모으면 해금 (AI 상대는 0.5)`, 'lock'), bar);
+      card.append(el('p', stat === 'dmg' ? `누적 피해 ${need}을 주면 해금 (AI 상대는 난이도에 따라 50~100%)` : `맵 가운데 조각 ${need}개를 모으면 해금 (AI 상대는 난이도에 따라 50~100%)`, 'lock'), bar);
     } else if (lv < w.level) { button.textContent = `Lv.${w.level}에 구매 가능`; button.disabled = true; }
     else {
       button.className = 'price';
@@ -209,6 +219,53 @@ function renderShop() {
         }
         $('shopMsg').textContent = `${w.name} 구매 완료. 장착했습니다.`;
         net.update(x => { x.coins -= w.price; x.owned.push(id); x.load[w.slot] = id; });
+      };
+    }
+    card.append(button);
+    if (owned && masterable(id)) card.append(...masteryRows(id));
+    return card;
+  }));
+}
+// 무기 숙련도(처치 수)와 무늬 고르기
+function masteryRows(id) {
+  const p = me.profile, tier = masteryTier(p.stats, id), have = Math.floor(p.stats.gun[id] || 0), goal = MASTERY.goals[Math.min(tier, MASTERY.goals.length - 1)];
+  const text = el('p', tier >= MASTERY.goals.length ? `숙련 ${'★'.repeat(tier)}  처치 ${have.toLocaleString()}` : `숙련 ${'★'.repeat(tier)}${'☆'.repeat(MASTERY.goals.length - tier)}  처치 ${have}/${goal}`, 'mastery');
+  if (tier < MASTERY.goals.length) text.append(el('small', `다음: ${MASTERY.coins[tier]} 코인, '${CAMOS[MASTERY.camos[tier]].name}' 무늬`));
+  const bar = el('div', null, 'bar'), fill = el('i');
+  fill.style.width = `${Math.min(100, 100 * have / goal)}%`;
+  bar.append(fill);
+  const camos = camosFor(p, id);
+  if (!camos.length) return [text, bar];
+  const label = el('label', '무늬'), select = el('select');
+  select.append(...['', ...camos].map(c => Object.assign(el('option', c ? CAMOS[c].name : '기본'), { value: c, selected: (p.camo[id] ?? '') === c })));
+  select.onchange = () => net.update(x => { if (select.value) x.camo[id] = select.value; else delete x.camo[id]; });
+  label.append(select);
+  return [text, bar, label];
+}
+// 코인으로 사는 무늬와, 숙련으로 얻는 무늬 안내
+function renderCamos() {
+  const p = me.profile, sample = p.load.primary;
+  $('shopList').replaceChildren(...Object.entries(CAMOS).map(([id, c]) => {
+    const owned = p.camos.includes(id), card = el('div', null, owned ? 'card on' : 'card');
+    card.append(img(R.thumbnail(sample, id), c.name), el('h3', c.name),
+      el('p', c.tier ? `무기마다 처치 ${MASTERY.goals[c.tier - 1]}번을 채우면 그 무기에 쓸 수 있습니다` : c.rainbow ? '색이 계속 바뀝니다. 모든 무기에 쓸 수 있습니다' : '한 번 사면 모든 무기에 쓸 수 있습니다'));
+    const button = el('button');
+    if (c.tier) { button.textContent = '숙련 보상'; button.disabled = true; }
+    else if (owned) { button.textContent = '보유 중. 무기 카드에서 고르세요'; button.disabled = true; }
+    else {
+      button.className = 'price';
+      const coin = el('span');
+      coin.innerHTML = ICONS.coin;
+      coin.dataset.icon = 'coin';
+      button.append(coin, ` ${c.price.toLocaleString()} 구매`);
+      button.onclick = () => {
+        if (me.profile.coins < c.price) {
+          $('shopMsg').textContent = `코인이 ${(c.price - me.profile.coins).toLocaleString()}개 부족합니다.`;
+          return;
+        }
+        // 지금 든 주무기에는 바로 입힙니다
+        $('shopMsg').textContent = `'${c.name}' 무늬를 샀습니다. ${ITEMS[sample].name}에 바로 입혔습니다.`;
+        net.update(x => { x.coins -= c.price; x.camos.push(id); x.camo[x.load.primary] = id; });
       };
     }
     card.append(button);
@@ -258,6 +315,9 @@ function renderFeats() {
   $('stats').replaceChildren(...[
     ['처치 / 사망', `${p.kills} / ${p.deaths}`], ['K/D', p.deaths ? (p.kills / p.deaths).toFixed(2) : String(p.kills)],
     ['명중률', pct(s.hits, s.shots)], ['헤드샷 처치', pct(s.heads, s.kills)], ['최고 연속', s.top], ['승리 / 경기', `${p.wins} / ${p.matches}`],
+    ['생존 최고 웨이브', Math.floor(s.wave)],
+    ['무기 숙련 별', Object.keys(s.gun).reduce((n, id) => n + masteryTier(s, id), 0)],
+    ['모은 무늬', `${new Set([...p.camos, ...Object.keys(s.gun).flatMap(id => camosFor(p, id))]).size} / ${Object.keys(CAMOS).length}`],
   ].map(([k, v]) => {
     const box = el('div');
     box.append(el('small', k), el('b', v));

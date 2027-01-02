@@ -1,5 +1,5 @@
 // 3D 그리기 (WebGL). 지도·캐릭터·무기를 모두 작은 상자를 쌓아 만듭니다.
-import { MAPS, HALF, CLASSES, ITEMS, DROPS } from './data.js?v=11';
+import { MAPS, HALF, CLASSES, ITEMS, DROPS, CAMOS } from './data.js?v=12';
 
 // ── 4x4 행렬 (열 우선) ──
 export function mul(...ms) {
@@ -29,6 +29,13 @@ export const MODELS = {
   smg: [[0, 0, -.1, .09, .12, .34, DARK], [0, .01, -.33, .045, .045, .14, METAL], [0, -.16, -.2, .05, .22, .07, TEALC], [0, -.11, .02, .06, .13, .07, DARK], [0, .01, .14, .03, .07, .16, METAL], [0, .08, -.1, .03, .04, .2, TEALC]],
   minigun: [[0, 0, -.05, .14, .14, .34, DARK], [-.04, .035, -.42, .03, .03, .46, METAL], [.04, .035, -.42, .03, .03, .46, METAL], [-.04, -.035, -.42, .03, .03, .46, METAL], [.04, -.035, -.42, .03, .03, .46, METAL], [0, 0, -.62, .13, .13, .04, AMBER], [0, -.15, 0, .06, .14, .08, DARK], [.1, -.1, -.02, .1, .14, .18, OLIVE]],
   railgun: [[0, 0, -.06, .09, .11, .3, DARK], [-.035, .02, -.46, .025, .045, .5, STEEL], [.035, .02, -.46, .025, .045, .5, STEEL], [0, .02, -.4, .045, .02, .34, [.72, .5, 1]], [0, -.11, .04, .06, .14, .08, DARK], [0, .09, -.04, .03, .03, .14, [.72, .5, 1]]],
+  burst: [[0, 0, -.12, .085, .115, .46, DARK], [0, .01, -.46, .04, .04, .24, METAL], [0, -.02, -.33, .095, .075, .2, METAL], [0, -.15, -.12, .05, .2, .08, DARK], [0, -.1, .06, .06, .13, .07, DARK], [0, -.01, .21, .075, .14, .18, WOODC], [0, .095, -.08, .045, .06, .2, METAL], [0, .14, -.08, .02, .03, .02, TEALC]],
+  dmr: [[0, 0, -.08, .075, .1, .46, WOODC], [0, .02, -.58, .032, .032, .58, METAL], [0, .11, -.1, .06, .06, .22, DARK], [0, .11, -.23, .075, .075, .04, DARK], [0, .065, -.1, .03, .04, .05, METAL], [0, -.11, -.08, .045, .12, .09, DARK], [0, -.1, .08, .06, .12, .07, DARK], [0, -.03, .25, .07, .12, .24, WOODC]],
+  flamer: [[0, 0, -.08, .11, .12, .32, OLIVE], [0, .01, -.4, .05, .05, .36, METAL], [0, .01, -.6, .09, .09, .07, DARK], [0, -.01, -.65, .03, .03, .03, AMBER], [-.085, -.08, .04, .09, .17, .2, CORAL], [.085, -.08, .04, .09, .17, .2, CORAL], [0, -.11, .1, .06, .13, .07, DARK], [0, .09, -.14, .03, .05, .16, STEEL]],
+  launcher: [[0, .01, -.4, .14, .14, .46, OLIVE], [0, .01, -.65, .16, .16, .05, DARK], [0, .01, -.08, .17, .17, .18, METAL], [0, -.1, -.3, .05, .1, .08, DARK], [0, -.12, .02, .06, .13, .07, DARK], [0, -.02, .17, .08, .11, .2, OLIVE], [0, .11, -.16, .02, .07, .03, AMBER]],
+  autopistol: [[0, .01, -.1, .075, .095, .28, DARK], [0, .02, -.27, .04, .04, .09, METAL], [0, -.17, -.05, .045, .22, .07, METAL], [0, -.1, .03, .058, .13, .08, DARK], [0, .07, -.1, .03, .025, .14, TEALC]],
+  sawed: [[-.032, .02, -.22, .052, .052, .3, METAL], [.032, .02, -.22, .052, .052, .3, METAL], [0, -.03, -.16, .1, .055, .18, WOODC], [0, .01, -.02, .12, .09, .1, DARK], [0, -.09, .07, .06, .15, .08, WOODC]],
+  spear: [[0, 0, -.18, .038, .038, 1.05, WOODC], [0, 0, -.77, .07, .03, .14, STEEL], [0, 0, -.87, .035, .022, .08, STEEL], [0, 0, -.68, .06, .06, .05, AMBER], [0, 0, -.63, .09, .02, .03, CORAL], [0, 0, .33, .05, .05, .06, DARK]],
   shard: [[0, 0, 0, .12, .28, .12, [.72, .5, 1]], [0, 0, 0, .2, .12, .09, [.88, .76, 1]], [0, 0, 0, .09, .12, .2, [.88, .76, 1]]],
   shotgun: [[0, 0, -.06, .09, .11, .3, DARK], [0, .03, -.42, .055, .05, .5, METAL], [0, -.035, -.42, .05, .045, .46, METAL], [0, -.04, -.38, .085, .075, .18, WOODC], [0, -.1, .06, .065, .13, .08, DARK], [0, -.04, .22, .075, .13, .24, WOODC], [0, .075, -.3, .02, .03, .02, AMBER]],
   sniper: [[0, 0, -.1, .08, .11, .44, OLIVE], [0, .01, -.62, .035, .035, .66, METAL], [0, .01, -.97, .06, .06, .08, DARK], [0, .12, -.08, .07, .07, .32, DARK], [0, .12, -.25, .09, .09, .05, DARK], [0, .12, .09, .085, .085, .05, DARK], [0, .07, -.08, .03, .04, .06, METAL], [0, -.1, .06, .06, .13, .07, DARK], [0, -.02, .26, .07, .13, .28, OLIVE], [0, -.11, -.15, .05, .1, .08, DARK]],
@@ -170,14 +177,27 @@ export function createRenderer(canvas) {
     return vp;
   };
 
+  // 무늬: 정해진 색(몸통·쇠·어두운 부분)만 바꾸고 강조색은 그대로 둡니다
+  function paint(camo) {
+    const c = CAMOS[camo];
+    if (!c) return null;
+    let { body, metal, dark } = c;
+    if (c.rainbow) { // 색이 천천히 돕니다
+      const h = performance.now() / 900, wave = (a, k) => [0, 1, 2].map(i => k * (.55 + .45 * Math.cos(a + i * 2.09)));
+      [body, metal, dark] = [wave(h, 1), wave(h + 1.6, 1), wave(h + 3.2, .6)];
+    }
+    return new Map([[DARK, dark], [METAL, metal], [STEEL, metal], [OLIVE, body], [WOODC, body], [TEALC, body]]);
+  }
   r.parts = (base, id, opt) => {
-    for (const [x, y, z, w, h, d, c] of MODELS[id] || []) box(mul(base, T(x, y, z)), [w, h, d], c, opt);
+    const swap = opt?.camo ? paint(opt.camo) : null;
+    for (const [x, y, z, w, h, d, c] of MODELS[id] || []) box(mul(base, T(x, y, z)), [w, h, d], swap?.get(c) ?? c, opt);
   };
 
   // 캐릭터: p = { pos, yaw, cls, w(무기), phase(걸음), crouch, color }
   r.player = p => {
     const cls = CLASSES[p.cls] || CLASSES.acrobat;
-    const base = mul(T(...p.pos), RY(p.yaw));
+    const k = p.sz || 1; // 생존 모드의 큰 적
+    const base = mul(T(...p.pos), RY(p.yaw), S(k, k, k));
     const main = cls.color, shade = main.map(v => v * .72), skin = [.96, .77, .6], low = p.crouch ? -.38 : 0;
     const alpha = p.alpha ?? 1;
     const part = (m, size, c, o) => box(mul(base, m), size, c, { ...o, alpha });
@@ -256,7 +276,7 @@ export function createRenderer(canvas) {
     const gun = mul(T(.2, 1.17 + low, -.38), RX(p.swing || 0));
     for (const [x, ry] of [[.4, .15], [-.3, -.75]])
       part(mul(T(x, 1.2 + low, -.18), RY(ry)), [.19, .19, .48], shade);
-    r.parts(mul(base, gun), p.w, { alpha });
+    r.parts(mul(base, gun), p.w, { alpha, camo: p.cm });
   };
 
   // 바닥에 놓인 아이템: 종류별 색 받침 위에서 빙글빙글 돕니다
@@ -272,22 +292,22 @@ export function createRenderer(canvas) {
   };
 
   // 1인칭 손과 무기
-  r.viewmodel = ({ id, x, y, z, rx, ry, rz, flash, color }) => {
+  r.viewmodel = ({ id, x, y, z, rx, ry, rz, flash, color, camo }) => {
     gl.clear(gl.DEPTH_BUFFER_BIT);
     gl.uniform1f(U.fog, 0);
     gl.uniformMatrix4fv(U.vp, false, perspective(1.15, r.aspect, .04, 10));
     const base = mul(T(x, y, z), RY(ry), RX(rx), RZ(rz));
-    r.parts(base, id);
+    r.parts(base, id, { camo });
     const skin = [.96, .77, .6], sleeve = color.map(v => v * .75);
     const item = ITEMS[id];
     box(mul(base, T(.01, -.09, .07)), [.09, .09, .1], skin);
     box(mul(base, T(.05, -.17, .28), RX(.45), RY(.12)), [.12, .12, .36], sleeve);
-    if (item?.slot === 'primary' || id === 'katana' || id === 'hammer') {
+    if (item?.slot === 'primary' || id === 'katana' || id === 'hammer' || id === 'spear') {
       const front = item.slot === 'primary' ? -.3 : .17;
       box(mul(base, T(-.045, -.07, front)), [.08, .08, .1], skin);
       box(mul(base, T(-.19, -.17, front + .2), RY(-.65), RX(.35)), [.11, .11, .4], sleeve);
     }
-    if (flash > 0) {
+    if (flash > 0 && id !== 'flamer') {
       const tip = Math.min(...MODELS[id].map(p => p[2] - p[5] / 2)) - .05;
       for (const [a, s] of [[0, [.22, .045, .02]], [Math.PI / 2, [.22, .045, .02]], [.8, [.1, .1, .05]]])
         box(mul(base, T(0, .01, tip), RZ(a + flash * 40)), s, [1, .87, .35], { flat: 1 });
@@ -295,32 +315,39 @@ export function createRenderer(canvas) {
   };
 
   // 상점과 메뉴에 쓰는 그림을 게임 모델에서 직접 만들어 냅니다
+  const shoot = (w, h, vp, draw) => {
+    canvas.width = w; canvas.height = h;
+    gl.viewport(0, 0, w, h);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.uniformMatrix4fv(U.vp, false, vp);
+    gl.uniform1f(U.fog, 0);
+    gl.uniform1f(U.grid, 0);
+    draw();
+    return canvas.toDataURL();
+  };
+  function picture(id, camo) {
+    const turn = mul(RX(.3), RY(Math.PI / 2 - .35), RZ(0));
+    let x0 = 9, x1 = -9, y0 = 9, y1 = -9;
+    for (const [x, y, z, w, h, d] of MODELS[id])
+      for (const sx of [-1, 1]) for (const sy of [-1, 1]) for (const sz of [-1, 1]) {
+        const p = [x + sx * w / 2, y + sy * h / 2, z + sz * d / 2];
+        const q = [0, 1].map(i => turn[i] * p[0] + turn[4 + i] * p[1] + turn[8 + i] * p[2]);
+        x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); y0 = Math.min(y0, q[1]); y1 = Math.max(y1, q[1]);
+      }
+    const half = Math.max((x1 - x0) / 2, y1 - y0) * 1.08;
+    return shoot(360, 180, mul(ortho(half, half / 2), T(-(x0 + x1) / 2, -(y0 + y1) / 2, 0), turn), () => r.parts(T(0, 0, 0), id, { edge: .04, camo }));
+  }
+  // 무늬를 입힌 그림은 필요할 때 한 번만 만듭니다
+  const painted = new Map();
+  r.thumbnail = (id, camo) => {
+    const key = `${id}:${camo}`;
+    if (!painted.has(key)) { painted.set(key, picture(id, camo)); r.resize(); }
+    return painted.get(key);
+  };
   r.thumbnails = () => {
     const out = {};
-    const shoot = (w, h, vp, draw) => {
-      canvas.width = w; canvas.height = h;
-      gl.viewport(0, 0, w, h);
-      gl.clearColor(0, 0, 0, 0);
-      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-      gl.uniformMatrix4fv(U.vp, false, vp);
-      gl.uniform1f(U.fog, 0);
-      gl.uniform1f(U.grid, 0);
-      draw();
-      return canvas.toDataURL();
-    };
-    for (const id in MODELS) {
-      const turn = mul(RX(.3), RY(Math.PI / 2 - .35), RZ(0));
-      let x0 = 9, x1 = -9, y0 = 9, y1 = -9;
-      for (const [x, y, z, w, h, d] of MODELS[id])
-        for (const sx of [-1, 1]) for (const sy of [-1, 1]) for (const sz of [-1, 1]) {
-          const p = [x + sx * w / 2, y + sy * h / 2, z + sz * d / 2];
-          const q = [0, 1].map(i => turn[i] * p[0] + turn[4 + i] * p[1] + turn[8 + i] * p[2]);
-          x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); y0 = Math.min(y0, q[1]); y1 = Math.max(y1, q[1]);
-        }
-      const half = Math.max((x1 - x0) / 2, y1 - y0) * 1.08;
-      out[id] = shoot(360, 180, mul(ortho(half, half / 2), T(-(x0 + x1) / 2, -(y0 + y1) / 2, 0), turn),
-        () => r.parts(T(0, 0, 0), id, { edge: .04 }));
-    }
+    for (const id in MODELS) out[id] = picture(id);
     for (const cls in CLASSES) {
       out[cls] = shoot(240, 280, mul(ortho(.78, .91), T(.03, -1.34, 0), RX(.18), RY(Math.PI + .5)),
         () => r.player({ pos: [0, 0, 0], yaw: 0, cls, w: 'rifle' }));

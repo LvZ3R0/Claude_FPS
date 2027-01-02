@@ -1,6 +1,6 @@
 // 심판: 아이템이 놓이고 주워지는 것, 경기의 시작·라운드·끝, 팀, 리매치를 판정합니다.
 // 온라인에서는 방장의 기기에서만 돌아가고, 결과를 모두에게 알려 줍니다.
-import { DROPS, LOOT_TABLE, SHARD, ROUND, mapOf } from './data.js?v=11';
+import { DROPS, LOOT_TABLE, SHARD, ROUND, SURVIVAL, mapOf } from './data.js?v=12';
 
 export const WIN_SCORE = 5, ROUND_LIMIT = 90;
 const COUNT_MS = 3000, END_MS = 6000, OVER_MS = 10000, RESPAWN_MS = 25000, DROP_MS = 30000;
@@ -10,7 +10,9 @@ function roll() {
   for (const [k, w] of LOOT_TABLE) if ((r -= w) < 0) return k;
   return LOOT_TABLE[0][0];
 }
-export const emptyMatch = (game = 0) => ({ phase: 'wait', game, round: 0, scores: {}, until: 0, winner: null, roster: [], teams: {}, seats: [], votes: [] });
+export const emptyMatch = (game = 0) => ({ phase: 'wait', game, round: 0, scores: {}, until: 0, winner: null, roster: [], teams: {}, seats: [], votes: [], wave: 0, left: 0 });
+// 한 웨이브에 나오는 AI 수. 사람이 많으면 더 나옵니다
+export const waveSize = (wave, humans) => Math.round((4 + wave * 2) * (.6 + .4 * Math.max(1, humans)));
 export const isBot = id => String(id).startsWith('bot'); // AI 의 아이디는 bot0, bot1…
 // 점수를 함께 쌓는 편. 팀전이면 팀, 아니면 각자
 export const sideOf = (mode, match, id) => (mode === 'team' ? `t${match?.teams[id] ?? 0}` : id);
@@ -18,7 +20,8 @@ export const sideOf = (mode, match, id) => (mode === 'team' ? `t${match?.teams[i
 // solo = 혼자 하는 봇 연습, map = 맵 이름, teams = 대기방에서 정한 팀
 export function createReferee(mode, saved, { solo = false, map, teams } = {}) {
   const { loot: LOOT_SPOTS, shard: SHARD_AT } = mapOf(map);
-  const rounds = mode !== 'dm', need = rounds ? 2 : 1; // 시작에 필요한 인원
+  // wave = 생존 모드: 모두 한편이고 AI 웨이브를 버팁니다
+  const rounds = mode === 'round' || mode === 'team', need = rounds ? 2 : 1; // 시작에 필요한 인원
   let loot = Array.isArray(saved?.loot) ? saved.loot.map(x => ({ ...x })) : [];
   let match = saved?.match ? structuredClone(saved.match) : { ...emptyMatch(), teams: { ...teams } };
   let nextId = loot.reduce((a, x) => Math.max(a, x.id), 0) + 1;
@@ -81,8 +84,15 @@ export function createReferee(mode, saved, { solo = false, map, teams } = {}) {
     balance(list);
     resetShard();
     if (rounds) return startRound(now);
+    if (mode === 'wave') return nextWave(now, SURVIVAL.first);
     resetLoot();
     phase('live', ROUND * 1000, now);
+  }
+  function nextWave(now, rest) {
+    match.wave++;
+    match.left = 0;
+    resetLoot();
+    phase('count', rest * 1000, now);
   }
   function waitAgain() {
     match = { ...emptyMatch(match.game), teams: match.teams };
@@ -94,7 +104,27 @@ export function createReferee(mode, saved, { solo = false, map, teams } = {}) {
     phase('over', OVER_MS, now);
   }
 
+  // 생존 모드의 진행. here = 사람만
+  function survive(now, here) {
+    if (!here.length) return;
+    if (match.phase === 'wait') startGame(now, here);
+    else if (match.phase === 'count') {
+      if (now < match.until) return;
+      match.roster = here.map(p => p.id);
+      match.left = waveSize(match.wave, here.length);
+      phase('live', 0, now); // 시간 제한이 없으므로 until 은 시작한 때
+    } else if (match.phase === 'live') {
+      if (match.left <= 0) return nextWave(now, SURVIVAL.rest);
+      if (now < match.until + 1500) return; // 모두의 상태가 도착할 시간
+      const fighters = here.filter(p => match.roster.includes(p.id));
+      if (!fighters.some(p => p.alive)) finish(now, here);
+    } else {
+      const seated = here.filter(p => match.seats.includes(p.id));
+      if (seated.length && seated.every(p => match.votes.includes(p.id))) startGame(now, here);
+    }
+  }
   function advance(now, here) {
+    if (mode === 'wave') return survive(now, here.filter(p => !isBot(p.id)));
     const n = here.length;
     assignTeams(here);
     if ((match.phase === 'count' || (rounds && match.phase === 'live')) && n < need) return waitAgain(); // 상대가 모두 나감
@@ -145,6 +175,12 @@ export function createReferee(mode, saved, { solo = false, map, teams } = {}) {
       const was = changed;
       changed = false;
       return was;
+    },
+    // AI 하나가 쓰러졌습니다 (생존 모드)
+    killed() {
+      if (mode !== 'wave' || match.phase !== 'live' || match.left <= 0) return;
+      match.left--;
+      changed = true;
     },
     vote(id, game) {
       if (match.phase !== 'over' || game !== match.game || match.votes.includes(id)) return;

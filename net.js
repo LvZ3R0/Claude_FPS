@@ -3,19 +3,20 @@
 //  - 온라인 대전: PeerJS 를 이용한 브라우저끼리의 직접 연결(P2P)
 //    방에 먼저 들어온 사람이 '방장'이 되어 다른 사람들의 정보를 전달합니다.
 
-import { START_COINS, ITEMS, CLASSES, MAPS, BOT_LEVELS } from './data.js?v=11';
-import { openVault } from './vault.js?v=11';
-import { cleanStats, earnedTitles } from './feats.js?v=11';
+import { START_COINS, ITEMS, CLASSES, MAPS, BOT_LEVELS, CAMOS } from './data.js?v=12';
+import { openVault } from './vault.js?v=12';
+import { cleanStats, earnedTitles, camosFor } from './feats.js?v=12';
 
+const MODE_IDS = ['round', 'team', 'wave']; // 그 밖은 데스매치
 const PEERJS_URL = 'https://unpkg.com/peerjs@1.5.5/dist/peerjs.min.js';
-export const PREFIX = 'blockarena-lvz3r0-v7-'; // 다른 PeerJS 프로그램과 방 이름이 겹치지 않게
+export const PREFIX = 'blockarena-lvz3r0-v8-'; // 다른 PeerJS 프로그램과 방 이름이 겹치지 않게
 export const MAX_PLAYERS = 8;
 // 공개 방 자리. 서버가 없으므로 정해진 자리들을 하나씩 두드려 보고 목록을 만듭니다
 export const PUBLIC_CODES = Array.from({ length: 12 }, (_, i) => 'PB' + String(i + 1).padStart(2, '0'));
 const FROM_GUEST = ['shot', 'throw', 'boom', 'kill', 'reflect', 'pad', 'wall', 'mine', 'wave', 'hook', 'chat', 'ping']; // 방장이 그대로 전달하는 것
 const FOR_HOST = ['take', 'drop', 'vote', 'team']; // 방장(심판)만 받는 것
 const cleanInfo = i => {
-  const mode = ['round', 'team'].includes(i?.mode) ? i.mode : 'dm';
+  const mode = MODE_IDS.includes(i?.mode) ? i.mode : 'dm';
   const max = Math.min(MAX_PLAYERS, Math.max(2, Math.floor(i?.max) || MAX_PLAYERS));
   return { mode, max, name: String(i?.name ?? '').slice(0, 16), listed: !!i?.listed };
 };
@@ -31,7 +32,7 @@ export function cleanSetup(s) {
     .map(b => ({ id: b.id, cls: b.cls, w: b.w, level: Object.hasOwn(BOT_LEVELS, b.level) ? b.level : 'normal' }));
   return {
     state: s.state === 'play' ? 'play' : 'wait',
-    mode: ['round', 'team'].includes(s.mode) ? s.mode : 'dm',
+    mode: MODE_IDS.includes(s.mode) ? s.mode : 'dm',
     map: Object.hasOwn(MAPS, s.map) ? s.map : 'yard',
     level: Object.hasOwn(BOT_LEVELS, s.level) ? s.level : 'normal',
     max: Math.min(MAX_PLAYERS, Math.max(2, Math.floor(s.max) || MAX_PLAYERS)),
@@ -74,6 +75,9 @@ function normalize(p) {
   p.stats = cleanStats(p.stats);
   if (fresh) for (const k of ['kills', 'wins', 'matches']) p.stats[k] = count(p[k]);
   if (!earnedTitles(p.stats).includes(p.title)) p.title = '';
+  // 산 무늬와, 무기마다 고른 무늬 (쓸 수 없게 된 것은 지웁니다)
+  p.camos = [...new Set(Array.isArray(p.camos) ? p.camos : [])].filter(id => Object.hasOwn(CAMOS, id) && CAMOS[id].price);
+  p.camo = Object.fromEntries(Object.entries(p.camo ?? {}).filter(([w, c]) => Object.hasOwn(ITEMS, w) && camosFor(p, w).includes(c)));
   if (p.daily && !(typeof p.daily.day === 'string' && p.daily.prog && Array.isArray(p.daily.done))) delete p.daily;
   for (const slot of ['primary', 'secondary', 'melee', 'util'])
     if (!p.owned.includes(p.load[slot]) || ITEMS[p.load[slot]].slot !== slot) p.load[slot] = DEFAULT_LOAD[slot];
@@ -102,6 +106,7 @@ function cleanState(s) {
     lb: !!s.lb, rd: !!s.rd, ai: !!s.ai, rg: !!s.rg, ti: String(s.ti ?? '').slice(0, 12),
     g: Array.isArray(s.g) ? [!!s.g[0], !!s.g[1]] : [false, false], pr: !!s.pr,
     w: String(s.w).slice(0, 10), c: String(s.c).slice(0, 10), cr: !!s.cr, sh: !!s.sh, st: !!s.st, hp: count(s.hp), k: count(s.k), d: count(s.d), dm: Math.min(99999, count(s.dm)), r: Number(s.r),
+    cm: Object.hasOwn(CAMOS, s.cm) ? s.cm : '', sz: Math.min(2, Math.max(0, Number(s.sz) || 0)),
     p: Array.isArray(s.p) ? s.p.slice(0, 3).map(count) : [0, 0, 0],
   };
 }
@@ -457,7 +462,7 @@ class Backend {
     const profile = blankProfile(p.nick.slice(0, 12));
     if (signed) { // 도장이 없는 예전 코드는 전적과 코인을 가져오지 않습니다
       for (const k of ['xp', 'kills', 'deaths', 'matches', 'wins']) profile[k] = count(p[k]);
-      Object.assign(profile, { coins: p.coins, owned: p.owned, load: p.load, buddies: p.buddies, unfriended: p.unfriended, identity: p.identity, daily: p.daily, unlock: p.unlock, stats: p.stats, title: p.title });
+      Object.assign(profile, { coins: p.coins, owned: p.owned, load: p.load, buddies: p.buddies, unfriended: p.unfriended, identity: p.identity, daily: p.daily, unlock: p.unlock, stats: p.stats, title: p.title, camos: p.camos, camo: p.camo });
     }
     this.accounts()[id] = { uid: a.uid.slice(0, 20), salt: a.salt, hash: a.hash, profile: normalize(profile) };
     await this.vault.setKey(id, key);

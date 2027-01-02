@@ -1,8 +1,8 @@
 // 대기방: 자리·팀·AI·맵을 정하고 함께 출발합니다. 설정은 방장이 정하고 모두에게 알려 줍니다
-import { ITEMS, CLASSES, MAPS, BOT_LEVELS } from './data.js?v=11';
-import { titleName } from './feats.js?v=11';
-import { MAX_PLAYERS, cleanSetup } from './net.js?v=11';
-import { cleanText } from './chat.js?v=11';
+import { ITEMS, CLASSES, MAPS, BOT_LEVELS } from './data.js?v=12';
+import { titleName } from './feats.js?v=12';
+import { MAX_PLAYERS, cleanSetup } from './net.js?v=12';
+import { cleanText } from './chat.js?v=12';
 
 const $ = id => document.getElementById(id);
 const el = (tag, text, cls) => {
@@ -11,9 +11,9 @@ const el = (tag, text, cls) => {
   if (cls) n.className = cls;
   return n;
 };
-const MODES = { dm: '데스매치', round: '5점 내기', team: '팀전' };
+const MODES = { dm: '데스매치', round: '5점 내기', team: '팀전', wave: '생존' };
 const TEAMS = ['A팀', 'B팀'];
-const BOT_GUNS = ['rifle', 'smg', 'lmg'];
+const BOT_GUNS = ['rifle', 'smg', 'lmg', 'burst', 'dmr'];
 const SLOT_NAMES = { cls: '클래스', primary: '주무기', secondary: '보조', melee: '근접', util: '유틸' };
 
 export function createLobby({ net, user, store, onStart, onLeave, friends, invite }) {
@@ -28,7 +28,9 @@ export function createLobby({ net, user, store, onStart, onLeave, friends, invit
     const others = [...room.players()].filter(([, s]) => !s.ai).map(([id, s]) => ({ id, n: s.n, cls: s.c, ti: s.ti, ready: s.rd, away: !s.lb }));
     return [me, ...others].sort((a, b) => (a.id === setup.host ? -1 : b.id === setup.host ? 1 : a.id < b.id ? -1 : 1));
   };
-  const everyone = () => [...people(), ...setup.bots];
+  // 생존 모드는 사람만 자리를 잡습니다 (AI 는 웨이브마다 나옵니다)
+  const wave = () => setup.mode === 'wave';
+  const everyone = () => (wave() ? people() : [...people(), ...setup.bots]);
   const teamSize = () => everyone().reduce((n, p) => { n[setup.teams[p.id] ?? 0]++; return n; }, [0, 0]);
 
   function remember() {
@@ -71,8 +73,8 @@ export function createLobby({ net, user, store, onStart, onLeave, friends, invit
 
   // ── 출발 ──
   function blocker() {
-    const here = people(), total = here.length + setup.bots.length;
-    if (setup.mode !== 'dm' && total < 2) return '상대가 필요합니다. AI를 넣거나 기다리세요';
+    const here = people(), total = everyone().length;
+    if (setup.mode !== 'dm' && !wave() && total < 2) return '상대가 필요합니다. AI를 넣거나 기다리세요';
     if (setup.mode === 'team' && teamSize().some(n => !n)) return '두 팀 모두 한 명 이상 있어야 합니다';
     if (here.some(p => !p.me && (p.away || !p.ready))) return '모두 준비하면 시작할 수 있습니다';
     return '';
@@ -108,7 +110,7 @@ export function createLobby({ net, user, store, onStart, onLeave, friends, invit
     row.append(el('span', i + 1, 'no'));
     if (!p) {
       row.append(el('span', '열린 자리', 'who2'));
-      if (hosting()) {
+      if (hosting() && !wave()) {
         const b = el('button', 'AI 넣기');
         b.onclick = () => { addBot(); changed(); };
         row.append(b);
@@ -166,7 +168,7 @@ export function createLobby({ net, user, store, onStart, onLeave, friends, invit
     const sig = JSON.stringify([setup, here, hosting(), ready, why]);
     if (sig === shown) return;
     shown = sig;
-    $('roomTitle').textContent = !room ? '봇 연습' : setup.max === 2 ? `1:1 대결  ${room.code}` : room.info.listed ? `공개 방  ${room.code}` : `친구 방  ${room.code}`;
+    $('roomTitle').textContent = !room ? (wave() ? '혼자 생존' : '봇 연습') : setup.max === 2 ? `1:1 대결  ${room.code}` : room.info.listed ? `공개 방  ${room.code}` : `친구 방  ${room.code}`;
     $('roomSub').textContent = `${here.length}/${setup.max}명  ${MAPS[setup.map].desc}`;
     const locked = !hosting();
     const settings = [
@@ -174,7 +176,9 @@ export function createLobby({ net, user, store, onStart, onLeave, friends, invit
       chips('맵', Object.fromEntries(Object.entries(MAPS).map(([id, m]) => [id, m.name])), setup.map, id => { setup.map = id; changed(); }, locked),
       chips('AI', Object.fromEntries(Object.entries(BOT_LEVELS).map(([id, l]) => [id, `${l.name} ${l.reward * 100}%`])), setup.level, id => { setup.level = id; for (const b of setup.bots) b.level = id; changed(); }, locked),
     ];
-    if (!locked) {
+    if (wave()) settings.push(el('p', 'AI는 웨이브마다 알아서 나옵니다. 혼자서도 시작할 수 있습니다.', 'note'));
+    if (locked) settings.push(el('p', '방식과 맵, AI는 방장이 정합니다.', 'note'));
+    else if (!wave()) {
       const row = el('div', null, 'row'), add = el('button', '빈자리 AI로 채우기'), clear = el('button', 'AI 모두 빼기');
       add.onclick = () => { fill(); changed(); };
       clear.onclick = () => { setup.bots = []; changed(); };
@@ -182,7 +186,7 @@ export function createLobby({ net, user, store, onStart, onLeave, friends, invit
       clear.disabled = !setup.bots.length;
       row.append(add, clear);
       settings.push(row);
-    } else settings.push(el('p', '방식과 맵, AI는 방장이 정합니다.', 'note'));
+    }
     $('roomSettings').replaceChildren(...settings);
     $('roomSlots').replaceChildren(...Array.from({ length: setup.max }, (_, i) => slotRow(i, here[i])));
     const button = $('roomGo');
